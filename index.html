@@ -7,7 +7,7 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 
 <title>BeeMarket Stock Monitor — дашборд стока, оборачиваемости и маржи</title>
-<meta name="description" content="Аналитика товарного запаса BeeMarket: покрытие, dead stock, излишки и дефицит по матрице, брендам и филиалам, продажи и валовая маржа. Выгрузки ERP обрабатываются прямо в браузере.">
+<meta name="description" content="Аналитика BeeMarket: продажи по неделям и месяцам по каналам и брендам, план/факт, покрытие стока, dead stock, излишки и дефицит, валовая маржа. Выгрузки ERP обрабатываются прямо в браузере.">
 <meta name="robots" content="index, follow">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
@@ -41,15 +41,16 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.2.0">
+<link rel="stylesheet" href="assets/css/styles.css?v=1.3.0">
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/config.js?v=1.2.0" defer></script>
-<script src="assets/js/core.js?v=1.2.0" defer></script>
-<script src="assets/js/ui.js?v=1.2.0" defer></script>
-<script src="assets/js/cloud.js?v=1.2.0" defer></script>
-<script src="assets/js/app.js?v=1.2.0" defer></script>
+<script src="assets/js/config.js?v=1.3.0" defer></script>
+<script src="assets/js/core.js?v=1.3.0" defer></script>
+<script src="assets/js/ui.js?v=1.3.0" defer></script>
+<script src="assets/js/sales.js?v=1.3.0" defer></script>
+<script src="assets/js/cloud.js?v=1.3.0" defer></script>
+<script src="assets/js/app.js?v=1.3.0" defer></script>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
@@ -64,11 +65,12 @@
   <div class="who" id="who" hidden><span class="who-mail" id="whoEmail"></span><span class="who-role" id="whoRole"></span><button type="button" class="linkbtn" id="btnLogout">Выйти</button></div>
   <nav class="tabs" role="tablist" id="tabs" aria-label="Разделы дашборда">
     <button type="button" role="tab" id="t-overview" aria-controls="v-overview" data-v="overview" aria-selected="true">Обзор</button>
+    <button type="button" role="tab" id="t-revenue" aria-controls="v-revenue" data-v="revenue" aria-selected="false">Продажи</button>
     <button type="button" role="tab" id="t-aging" aria-controls="v-aging" data-v="aging" aria-selected="false">Залежавшиеся</button>
     <button type="button" role="tab" id="t-matrix" aria-controls="v-matrix" data-v="matrix" aria-selected="false">Матрица и бренды</button>
     <button type="button" role="tab" id="t-coverage" aria-controls="v-coverage" data-v="coverage" aria-selected="false">Покрытие</button>
     <button type="button" role="tab" id="t-branches" aria-controls="v-branches" data-v="branches" aria-selected="false">Филиалы</button>
-    <button type="button" role="tab" id="t-sales" aria-controls="v-sales" data-v="sales" aria-selected="false">Продажи и маржа</button>
+    <button type="button" role="tab" id="t-sales" aria-controls="v-sales" data-v="sales" aria-selected="false">Маржа и оплаты</button>
     <button type="button" role="tab" id="t-actions" aria-controls="v-actions" data-v="actions" aria-selected="false">Действия</button>
     <button type="button" role="tab" id="t-settings" aria-controls="v-settings" data-v="settings" aria-selected="false">Данные и настройки</button>
   </nav>
@@ -103,7 +105,7 @@
   <div class="filters" id="filters">
     <label>Категория <select id="fCat"><option value="">Все</option></select></label>
     <label>Бренд <select id="fBrand"><option value="">Все</option></select></label>
-    <label>Склад <select id="fChan"><option value="">Все</option><option value="Online">Онлайн</option><option value="Offline">Офлайн</option></select></label>
+    <label id="fChanWrap">Склад <select id="fChan"><option value="">Все</option><option value="Online">Онлайн</option><option value="Offline">Офлайн</option></select></label>
     <span class="small muted" id="filterNote"></span>
   </div>
 
@@ -119,6 +121,19 @@
       <div class="card"><h3>Динамика: сток и покрытие</h3><p class="note">Каждая загрузка добавляет точку в историю</p><div class="chartbox"><canvas id="chTrend" role="img" aria-label="Динамика стока и покрытия"></canvas></div></div>
       <div class="card"><h3>Сток по брендам</h3><p class="note">Нормальный сток и сверх норматива, млн сум</p><div class="chartbox"><canvas id="chBrands" role="img" aria-label="Сток по брендам"></canvas></div></div>
     </div>
+  </section>
+
+  <section class="view" id="v-revenue" role="tabpanel" aria-labelledby="t-revenue">
+    <div class="grid kpis" id="kpiRev"></div>
+    <div class="revbar">
+      <div class="chips seg" id="revTabs" role="group" aria-label="Разрезы продаж"></div>
+      <div class="revtools">
+        <span id="revPeriodWrap"><span class="chips" id="revPeriod" role="group" aria-label="Период"></span></span>
+        <button class="btn ghost" id="btnRevXlsx" type="button" title="Все таблицы раздела в одном файле, суммы в сумах">Скачать в Excel</button>
+      </div>
+    </div>
+    <p class="small muted" id="revNote"></p>
+    <div id="revBody"></div>
   </section>
 
   <section class="view" id="v-aging" role="tabpanel" aria-labelledby="t-aging">
@@ -187,7 +202,7 @@
     <p class="privacy" data-mode="cloud">Файлы читаются в вашем браузере. В защищённую базу уходит только сводный снимок по SKU, складам и дням — без телефонов клиентов, IMEI и ссылок на чеки. После публикации его сразу увидят все, у кого есть доступ.</p>
     <div class="grid two" id="drops">
       <div class="drop" id="dropStock"><b>Отчёт об остатках на складах</b><span class="small muted">products-stock-report-….xlsx — перетащите сюда или выберите файл</span><input type="file" id="fileStock" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileStock" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnStock"></span></div>
-      <div class="drop" id="dropSales"><b>Отчёт по продажам</b><span class="small muted">report-export-….xlsx, с колонкой «Разница»</span><input type="file" id="fileSales" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileSales" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnSales"></span></div>
+      <div class="drop" id="dropSales"><b>Отчёт по продажам</b><span class="small muted">report-export-….xlsx, с колонкой «Разница». Можно за весь год — раздел «Продажи» построится по неделям и месяцам</span><input type="file" id="fileSales" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileSales" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnSales"></span></div>
     </div>
     <div class="toolbar mt12"><label class="small muted" for="stockDate">Дата остатков</label><input type="date" id="stockDate"><button class="btn" id="btnApply" type="button" disabled>Обновить дашборд</button><span class="small muted" id="applyNote"></span></div>
     <div id="uploadMsg" role="status"></div>
@@ -238,7 +253,7 @@
 
 <footer class="foot"><div class="wrap">
   <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.2.0</span>
+  <span>v1.3.0</span>
 </div></footer>
 </body>
 </html>
