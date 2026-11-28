@@ -176,7 +176,10 @@ function renderRevenue(){
 /* ---------- KPI ---------- */
 function kpis(){
   const B=C, rows=B.rows, T=sum(rows,r=>r.v);
-  const all=byWeek(rows,r=>r.ch,[]), lw=all[all.length-1], pw=all[all.length-2];
+  /* если последняя неделя ещё идёт — в плитке последняя полная неделя, текущая показана отдельно (иначе W2W «−60%» пугает) */
+  const all=byWeek(rows,r=>r.ch,[]); let lw=all[all.length-1], pw=all[all.length-2], cur=null;
+  if(lw.to>B.d1&&all.length>1){ cur=lw; lw=pw; pw=all[all.length-3]; }
+  const curDays=cur?Math.round((Date.parse(B.d1)-Date.parse(cur.from))/864e5)+1:0;
   const mk=B.months[B.months.length-1], mT=sum(rows.filter(r=>r.m===mk),r=>r.v);
   const plan=(S.params.salesPlans||{})[mk], pT=plan&&plan.total;
   const y=+mk.slice(0,4), mm=+mk.slice(5,7), dim=daysIn(y,mm), last=B.d1.slice(0,7)===mk?+B.d1.slice(8,10):dim;
@@ -185,7 +188,8 @@ function kpis(){
   const arrow=v=>v==null?"":(v>=0?"▲ +":"▼ −")+(Math.abs(v)*100).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+"%";
   UI.tiles("kpiRev",[
     {lab:"Выручка за период",val:fmtM(T),u:"млн",sub:fmtD(B.d0)+"–"+fmtD(B.d1)+" · "+fmtI(sum(rows,r=>r.q))+" позиций"},
-    {lab:"Неделя "+lw.n+(lw.part?" (неполная)":""),val:fmtM(lw.T),u:"млн",sub:pw?"к неделе "+pw.n+": "+arrow(lw.dWp)+" ("+sgn(lw.dW,fmtM)+" млн)":"",cls:"attn"},
+    {lab:"Неделя "+lw.n+" · "+fmtD(lw.from).slice(0,5)+"–"+fmtD(lw.to).slice(0,5),val:fmtM(lw.T),u:"млн",cls:"attn",
+      sub:(pw?"к неделе "+pw.n+": "+arrow(lw.dWp)+" ("+sgn(lw.dW,fmtM)+" млн)":"")+(cur?" · неделя "+cur.n+" идёт: "+fmtM(cur.T)+" млн за "+curDays+" дн.":"")},
     {lab:MON_FULL[mm-1][0].toUpperCase()+MON_FULL[mm-1].slice(1)+(last<dim?" (по "+fmtD(B.d1).slice(0,5)+")":""),val:fmtM(mT),u:"млн",
       sub: pT ? "план "+fmtM(pT)+" млн · выполнено "+fmtP(mT/pT)+(fc?" · прогноз "+fmtP(fc/pT):"") : (fc?"прогноз на месяц "+fmtM(fc)+" млн · план не задан":"план не задан"),
       cls: pT&&(fc||mT)/pT<1 ? "warn" : ""},
