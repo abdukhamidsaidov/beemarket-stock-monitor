@@ -41,15 +41,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.1.0">
+<link rel="stylesheet" href="assets/css/styles.css?v=1.2.0">
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/config.js?v=1.1.0" defer></script>
-<script src="assets/js/core.js?v=1.1.0" defer></script>
-<script src="assets/js/ui.js?v=1.1.0" defer></script>
-<script src="assets/js/cloud.js?v=1.1.0" defer></script>
-<script src="assets/js/app.js?v=1.1.0" defer></script>
+<script src="assets/js/config.js?v=1.2.0" defer></script>
+<script src="assets/js/core.js?v=1.2.0" defer></script>
+<script src="assets/js/ui.js?v=1.2.0" defer></script>
+<script src="assets/js/cloud.js?v=1.2.0" defer></script>
+<script src="assets/js/app.js?v=1.2.0" defer></script>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
@@ -86,6 +86,17 @@
       <button class="btn" type="submit" id="btnLogin">Войти</button>
       <div id="loginMsg" role="status"></div>
       <p class="small muted">Нет доступа или забыли пароль — напишите администратору дашборда.</p>
+    </form>
+  </section>
+
+  <section class="login" id="pwBox" hidden>
+    <form class="card login-card" id="pwForm" novalidate>
+      <h2>Придумайте свой пароль</h2>
+      <p class="small muted">Вы вошли по временному паролю от администратора. Задайте постоянный пароль — не короче 10 символов. Его будете знать только вы.</p>
+      <label class="field">Новый пароль<input type="password" id="pwNew" autocomplete="new-password" required></label>
+      <label class="field">Повторите пароль<input type="password" id="pwNew2" autocomplete="new-password" required></label>
+      <button class="btn" type="submit" id="btnPw">Сохранить и войти</button>
+      <div id="pwMsg" role="status"></div>
     </form>
   </section>
 
@@ -200,15 +211,17 @@
     <h2>Проверки данных</h2><div class="tablebox" id="qcTable"></div>
 
     <div data-mode="cloud" data-role="admin">
-      <h2>Доступ к дашборду</h2>
-      <p class="small muted">Как добавить коллегу: Supabase → <a id="lnkUsers" href="https://supabase.com/dashboard" target="_blank" rel="noopener">Authentication → Users</a> → <b>Add user → Create new user</b>: почта, временный пароль, галочка <b>Auto Confirm User</b>. Он сразу появится здесь с ролью «Просмотр». Пароль передайте лично — коллега сменит его в этом разделе.</p>
-      <div class="tablebox" id="membersTable"></div>
-      <form class="toolbar mt12" id="memberForm" novalidate>
+      <h2>Сотрудники и доступ</h2>
+      <p class="small muted">Создайте аккаунт: почта, роль и временный пароль. Передайте данные для входа лично — при первом входе сотрудник обязательно сменит пароль на свой.</p>
+      <form class="toolbar" id="memberForm" novalidate>
         <input type="email" id="memberEmail" placeholder="почта@beeline.uz" aria-label="Почта сотрудника" autocomplete="off">
         <select id="memberRole" aria-label="Роль"><option value="viewer">Просмотр</option><option value="admin">Администратор</option></select>
-        <button class="btn ghost" type="submit">Выдать доступ</button>
-        <span class="small muted" id="memberNote"></span>
+        <input type="text" id="memberPass" placeholder="Временный пароль" aria-label="Временный пароль" autocomplete="off" spellcheck="false">
+        <button class="btn ghost" type="button" id="btnGenPass">Сгенерировать</button>
+        <button class="btn" type="submit" id="btnCreateUser">Создать аккаунт</button>
       </form>
+      <div id="memberNote" role="status"></div>
+      <div class="tablebox" id="membersTable"></div>
     </div>
 
     <div data-mode="cloud">
@@ -225,7 +238,7 @@
 
 <footer class="foot"><div class="wrap">
   <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.1.0</span>
+  <span>v1.2.0</span>
 </div></footer>
 </body>
 </html>
