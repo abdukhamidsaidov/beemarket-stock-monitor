@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://cccbpfqrvddaahmnpyww.supabase.co; manifest-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 
 <title>BeeMarket Stock Monitor — дашборд стока, оборачиваемости и маржи</title>
@@ -41,13 +41,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.0.0">
+<link rel="stylesheet" href="assets/css/styles.css?v=1.1.0">
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/core.js?v=1.0.0" defer></script>
-<script src="assets/js/ui.js?v=1.0.0" defer></script>
-<script src="assets/js/app.js?v=1.0.0" defer></script>
+<script src="assets/js/config.js?v=1.1.0" defer></script>
+<script src="assets/js/core.js?v=1.1.0" defer></script>
+<script src="assets/js/ui.js?v=1.1.0" defer></script>
+<script src="assets/js/cloud.js?v=1.1.0" defer></script>
+<script src="assets/js/app.js?v=1.1.0" defer></script>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
@@ -59,6 +61,7 @@
 <header class="top"><div class="wrap topin">
   <div class="brand"><span class="dot" aria-hidden="true"></span><h1>BeeMarket Stock Monitor</h1></div>
   <span class="stamp" id="stamp" aria-live="polite">Загрузка…</span>
+  <div class="who" id="who" hidden><span class="who-mail" id="whoEmail"></span><span class="who-role" id="whoRole"></span><button type="button" class="linkbtn" id="btnLogout">Выйти</button></div>
   <nav class="tabs" role="tablist" id="tabs" aria-label="Разделы дашборда">
     <button type="button" role="tab" id="t-overview" aria-controls="v-overview" data-v="overview" aria-selected="true">Обзор</button>
     <button type="button" role="tab" id="t-aging" aria-controls="v-aging" data-v="aging" aria-selected="false">Залежавшиеся</button>
@@ -74,10 +77,22 @@
 <main class="wrap" id="main">
   <noscript><div class="msg err">Для работы дашборда нужен включённый JavaScript.</div></noscript>
 
+  <section class="login" id="loginBox" hidden>
+    <form class="card login-card" id="loginForm" novalidate>
+      <h2>Вход в дашборд</h2>
+      <p class="small muted">Данные BeeMarket видят только сотрудники, которым администратор выдал доступ.</p>
+      <label class="field">Рабочая почта<input type="email" id="loginEmail" autocomplete="username" inputmode="email" required></label>
+      <label class="field">Пароль<input type="password" id="loginPass" autocomplete="current-password" required></label>
+      <button class="btn" type="submit" id="btnLogin">Войти</button>
+      <div id="loginMsg" role="status"></div>
+      <p class="small muted">Нет доступа или забыли пароль — напишите администратору дашборда.</p>
+    </form>
+  </section>
+
   <div class="filters" id="filters">
     <label>Категория <select id="fCat"><option value="">Все</option></select></label>
     <label>Бренд <select id="fBrand"><option value="">Все</option></select></label>
-    <label>Склад <select id="fChan"><option value="">Онлайн + офлайн</option><option value="Online">Только онлайн</option><option value="Offline">Только офлайн</option></select></label>
+    <label>Склад <select id="fChan"><option value="">Все</option><option value="Online">Онлайн</option><option value="Offline">Офлайн</option></select></label>
     <span class="small muted" id="filterNote"></span>
   </div>
 
@@ -154,22 +169,28 @@
   </section>
 
   <section class="view" id="v-settings" role="tabpanel" aria-labelledby="t-settings">
+    <p class="privacy" data-mode="cloud" data-role="viewer" id="viewerNote">Данные загружает администратор дашборда. Вы видите последний опубликованный снимок; он обновится сам, когда появятся новые данные.</p>
+    <div data-role="admin">
     <h2>Загрузить выгрузки из ERP</h2>
-    <p class="privacy">Файлы обрабатываются прямо в вашем браузере и никуда не отправляются — у сайта нет сервера. В памяти этого браузера сохраняется только сводный снимок по SKU, складам и дням, без телефонов клиентов, IMEI и ссылок на чеки.</p>
+    <p class="privacy" data-mode="local">Файлы обрабатываются прямо в вашем браузере и никуда не отправляются — у сайта нет сервера. В памяти этого браузера сохраняется только сводный снимок по SKU, складам и дням, без телефонов клиентов, IMEI и ссылок на чеки.</p>
+    <p class="privacy" data-mode="cloud">Файлы читаются в вашем браузере. В защищённую базу уходит только сводный снимок по SKU, складам и дням — без телефонов клиентов, IMEI и ссылок на чеки. После публикации его сразу увидят все, у кого есть доступ.</p>
     <div class="grid two" id="drops">
       <div class="drop" id="dropStock"><b>Отчёт об остатках на складах</b><span class="small muted">products-stock-report-….xlsx — перетащите сюда или выберите файл</span><input type="file" id="fileStock" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileStock" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnStock"></span></div>
       <div class="drop" id="dropSales"><b>Отчёт по продажам</b><span class="small muted">report-export-….xlsx, с колонкой «Разница»</span><input type="file" id="fileSales" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileSales" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnSales"></span></div>
     </div>
     <div class="toolbar mt12"><label class="small muted" for="stockDate">Дата остатков</label><input type="date" id="stockDate"><button class="btn" id="btnApply" type="button" disabled>Обновить дашборд</button><span class="small muted" id="applyNote"></span></div>
     <div id="uploadMsg" role="status"></div>
+    </div>
 
+    <div data-role="admin">
     <h2>Снимок данных</h2>
     <p class="small muted">Снимок — сводные данные в одном .json-файле. Передайте его коллеге по внутренним каналам: он откроет файл здесь и увидит тот же дашборд. Подходит и файл <code>snapshot.json</code> из артефакта Claude.</p>
     <div class="toolbar">
       <button class="btn ghost" id="btnExport" type="button" disabled>Скачать снимок (.json)</button>
       <input type="file" id="fileSnap" accept=".json,application/json" class="sr-only"><label class="btn ghost" for="fileSnap">Открыть снимок (.json)</label>
-      <button class="btn ghost" id="btnDemo" type="button">Показать демо-данные</button>
-      <button class="btn danger" id="btnClear" type="button">Удалить данные из браузера</button>
+      <button class="btn ghost" id="btnDemo" type="button" data-mode="local">Показать демо-данные</button>
+      <button class="btn danger" id="btnClear" type="button" data-mode="local">Удалить данные из браузера</button>
+    </div>
     </div>
 
     <h2>Параметры расчёта</h2>
@@ -177,12 +198,34 @@
     <div class="toolbar mt12"><button class="btn ghost" id="btnSaveParams" type="button">Сохранить параметры</button><button class="btn ghost" id="btnResetParams" type="button">Вернуть стандартные</button><span class="small muted" id="paramsNote"></span></div>
     <h2>История загрузок</h2><div class="tablebox" id="histTable"></div>
     <h2>Проверки данных</h2><div class="tablebox" id="qcTable"></div>
+
+    <div data-mode="cloud" data-role="admin">
+      <h2>Доступ к дашборду</h2>
+      <p class="small muted">Как добавить коллегу: Supabase → <a id="lnkUsers" href="https://supabase.com/dashboard" target="_blank" rel="noopener">Authentication → Users</a> → <b>Add user → Create new user</b>: почта, временный пароль, галочка <b>Auto Confirm User</b>. Он сразу появится здесь с ролью «Просмотр». Пароль передайте лично — коллега сменит его в этом разделе.</p>
+      <div class="tablebox" id="membersTable"></div>
+      <form class="toolbar mt12" id="memberForm" novalidate>
+        <input type="email" id="memberEmail" placeholder="почта@beeline.uz" aria-label="Почта сотрудника" autocomplete="off">
+        <select id="memberRole" aria-label="Роль"><option value="viewer">Просмотр</option><option value="admin">Администратор</option></select>
+        <button class="btn ghost" type="submit">Выдать доступ</button>
+        <span class="small muted" id="memberNote"></span>
+      </form>
+    </div>
+
+    <div data-mode="cloud">
+      <h2>Мой аккаунт</h2>
+      <form class="toolbar" id="passForm" novalidate>
+        <input type="password" id="newPass" placeholder="Новый пароль (от 10 символов)" autocomplete="new-password" aria-label="Новый пароль">
+        <input type="password" id="newPass2" placeholder="Повторите пароль" autocomplete="new-password" aria-label="Повторите новый пароль">
+        <button class="btn ghost" type="submit">Сменить пароль</button>
+        <span class="small muted" id="passNote"></span>
+      </form>
+    </div>
   </section>
 </main>
 
 <footer class="foot"><div class="wrap">
-  <span>BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.0.0</span>
+  <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
+  <span>v1.1.0</span>
 </div></footer>
 </body>
 </html>
