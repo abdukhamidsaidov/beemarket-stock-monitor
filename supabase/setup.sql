@@ -96,8 +96,9 @@ create policy bm_settings_write on public.bm_settings for all to authenticated
   using (public.bm_role() = 'admin') with check (public.bm_role() = 'admin');
 
 -- ---------- права для API ----------
--- аноним (без входа) не получает доступа ни к чему
-revoke all on public.bm_members, public.bm_snapshots, public.bm_history, public.bm_settings from anon;
+-- аноним (без входа) не получает доступа ни к чему; вошедшим — только нужные операции
+-- (по умолчанию Supabase выдаёт ещё TRUNCATE/TRIGGER/REFERENCES — убираем: TRUNCATE не подчиняется RLS)
+revoke all on public.bm_members, public.bm_snapshots, public.bm_history, public.bm_settings from anon, authenticated;
 revoke execute on function public.bm_role() from anon, public;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.bm_members, public.bm_history, public.bm_settings to authenticated;
