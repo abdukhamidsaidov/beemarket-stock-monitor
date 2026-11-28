@@ -7,7 +7,14 @@ const DEF = {
   statuses:["done","packed","placed","pick_up"],
   keyBrands:["Apple","Samsung","Honor","Xiaomi","Redmi","POCO","ZTE"],
   norms:{"NEW":[2,0.75],"Active":[1.5,0.5],"EOL_Active":[1,0.25],"EOL_Clearance":[0.5,0],"OLD":[0.5,0],"Без матрицы":[1,0.25]},
-  K:1.5, rate:0.20, abcA:0.8, abcB:0.95
+  K:1.5, rate:0.20, abcA:0.8, abcB:0.95,
+  /* покрытие и неликвид считаются по последним N дням выгрузки продаж (0 — весь период файла) */
+  covDays:30,
+  /* раздел «Продажи»: логика как в Google-таблице аналитики продаж */
+  salesOnline:["Онлайн склад (ГО)","102 Кабинет ГО","Uzum FBS/DBS","Uzum FBO","Яндекс FBY"],
+  salesBrands:["Apple","Samsung","Honor","Xiaomi","Redmi"],
+  salesExclude:["canceled","cancelled","done (списание)"],
+  salesPlans:{}, salesNotes:{}
 };
 const MATRIX = ["NEW","Active","EOL_Active","EOL_Clearance","OLD","Без матрицы"];
 const STATUS = ["Норма","Излишек","Дефицит","OOS","NEW без продаж","Dead stock"];
@@ -60,7 +67,8 @@ async function readSheet(file){
   const X = await loadXLSX();
   const isCsv = /\.csv$/i.test(file.name);
   /* CSV читаем как UTF-8 текст: иначе кириллица в заголовках превращается в «кракозябры» */
-  const wb = isCsv ? X.read(await file.text(),{type:"string",raw:true}) : X.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+  /* sheets:0 — разбираем только первый лист: в рабочей книге с аналитикой может быть десяток тяжёлых листов и сводных */
+  const wb = isCsv ? X.read(await file.text(),{type:"string",raw:true}) : X.read(await file.arrayBuffer(),{type:"array",cellDates:false,sheets:0});
   const ws = wb.Sheets[wb.SheetNames[0]];
   if(!ws) throw new Error("в файле нет листов");
   const aoa = X.utils.sheet_to_json(ws,{header:1,raw:true,defval:null,blankrows:false});
@@ -73,36 +81,53 @@ function detect(head){
   return null;
 }
 const NEED_STOCK=["Название товара","Категория","Остаток","Бренд","Филиал","Product ESS ID","Тип провайдера","Цена","Матрица"];
-const NEED_SALES=["Дата выдачи","Название продукта","Название филиала","ESS_ID","Сумма","Тип оплаты","Статус заказа","Категория","Бренд","Тип провайдера","Матрица"];
-function buildCompact(st, sa, meta){
+/* «Матрица» в продажах необязательна: статус матрицы берётся из остатков */
+const NEED_SALES=["Дата выдачи","Название продукта","Название филиала","ESS_ID","Сумма","Тип оплаты","Статус заказа","Категория","Бренд","Тип провайдера"];
+/* st = null и prev = прошлый снимок → обновляем только продажи, остатки остаются из prev */
+function buildCompact(st, sa, meta, prev){
   const I = h => { const m={}; h.forEach((k,i)=>{ if(!(k in m)) m[k]=i; }); return m; };
-  const SI=I(st.head), XI=I(sa.head);
-  const miss=[...NEED_STOCK.filter(k=>!(k in SI)).map(k=>"остатки: «"+k+"»"),...NEED_SALES.filter(k=>!(k in XI)).map(k=>"продажи: «"+k+"»")];
+  const SI=st?I(st.head):{}, XI=I(sa.head);
+  if(!st&&!prev) throw new Error("нет выгрузки остатков");
+  const miss=[...(st?NEED_STOCK.filter(k=>!(k in SI)).map(k=>"остатки: «"+k+"»"):[]),...NEED_SALES.filter(k=>!(k in XI)).map(k=>"продажи: «"+k+"»")];
   if(miss.length) throw new Error("Не найдены колонки — "+miss.join(", "));
-  const skus=[],skuIdx=new Map(),brs=[],brIdx=new Map(),lists={pt:[],st:[],pay:[],src:[],c1:[]};
+  let skus=[],skuIdx=new Map(),brs=[],brIdx=new Map(),lists={pt:[],st:[],pay:[],src:[],c1:[],br:[],pn:[]};
+  if(!st){
+    skus=prev.skus.map(s=>s.slice()); skus.forEach((s,i)=>skuIdx.set(s[0],i));
+    brs=prev.branches.slice(); brs.forEach((b,i)=>brIdx.set(b,i));
+    for(const k in lists) lists[k]=(prev.lists[k]||[]).slice();
+  }
   const L=(n,v)=>{const a=lists[n];let i=a.indexOf(v);if(i<0){i=a.length;a.push(v);}return i;};
   const B=n=>{if(!brIdx.has(n)){brIdx.set(n,brs.length);brs.push(n);}return brIdx.get(n);};
   const K=(ess,name,brand,cat,m)=>{const k=ess?ess:"N:"+name;if(!skuIdx.has(k)){skuIdx.set(k,skus.length);skus.push([k,name,brand,cat,m]);}return skuIdx.get(k);};
   const g=(r,M,k)=> k in M ? r[M[k]] : null;
-  const srt=st.rows.slice().sort((a,b)=>(toNum(g(b,SI,"Цена"))||0)-(toNum(g(a,SI,"Цена"))||0));
-  const agg=new Map();
-  for(const r of srt){
-    const si=K(str(g(r,SI,"Product ESS ID")),str(g(r,SI,"Название товара")),str(g(r,SI,"Бренд")),str(g(r,SI,"Категория")),mat(g(r,SI,"Матрица")));
-    const key=[B(str(g(r,SI,"Филиал"))),si,L("pt",str(g(r,SI,"Тип провайдера")))].join("|");
-    const a=agg.get(key)||[0,0]; a[0]+=toNum(g(r,SI,"Остаток"))||0; a[1]+=toNum(g(r,SI,"Цена"))||0; agg.set(key,a);
-  }
-  const stock=[...agg].map(([k,v])=>{const p=k.split("|").map(Number);return [p[0],p[1],+v[0].toFixed(3),+v[1].toFixed(2),p[2]];});
-  const hasMarCol = "Разница" in XI;
+  let stock;
+  if(st){
+    const srt=st.rows.slice().sort((a,b)=>(toNum(g(b,SI,"Цена"))||0)-(toNum(g(a,SI,"Цена"))||0));
+    const agg=new Map();
+    for(const r of srt){
+      const si=K(str(g(r,SI,"Product ESS ID")),str(g(r,SI,"Название товара")),str(g(r,SI,"Бренд")),str(g(r,SI,"Категория")),mat(g(r,SI,"Матрица")));
+      const key=[B(str(g(r,SI,"Филиал"))),si,L("pt",str(g(r,SI,"Тип провайдера")))].join("|");
+      const a=agg.get(key)||[0,0]; a[0]+=toNum(g(r,SI,"Остаток"))||0; a[1]+=toNum(g(r,SI,"Цена"))||0; agg.set(key,a);
+    }
+    stock=[...agg].map(([k,v])=>{const p=k.split("|").map(Number);return [p[0],p[1],+v[0].toFixed(3),+v[1].toFixed(2),p[2]];});
+  } else stock=prev.stock;
+  const hasMarCol = "Разница" in XI, hasSrcCol = "Источник продажи" in XI;
   const sagg=new Map(); let badDates=0;
   for(const r of sa.rows){
-    const si=K(str(g(r,XI,"ESS_ID")),str(g(r,XI,"Название продукта")),str(g(r,XI,"Бренд")),str(g(r,XI,"Категория")),mat(g(r,XI,"Матрица")));
+    const bn=str(g(r,XI,"Бренд")), pn=str(g(r,XI,"Название продукта"));
+    const si=K(str(g(r,XI,"ESS_ID")),pn,bn,str(g(r,XI,"Категория")),mat(g(r,XI,"Матрица")));
+    /* один ESS_ID в ERP иногда приходит с разным брендом/названием (переименование товара) — сохраняем значения строки */
+    const bo = bn!==skus[si][2] ? L("br",bn) : -1, no = pn!==skus[si][1] ? L("pn",pn) : -1;
     const d=normDate(g(r,XI,"Дата выдачи")); if(!d) badDates++;
     const mar = hasMarCol ? toNum(g(r,XI,"Разница")) : null;
-    const key=[d,B(str(g(r,XI,"Название филиала"))),si,L("st",str(g(r,XI,"Статус заказа"))),L("pay",str(g(r,XI,"Тип оплаты"))),L("src",str(g(r,XI,"Источник продажи"))),L("pt",str(g(r,XI,"Тип провайдера"))),L("c1",str(g(r,XI,"Категория 1 уровня"))),mar!=null?1:0].join("|");
-    const a=sagg.get(key)||[0,0,0]; a[0]+=1; a[1]+=toNum(g(r,XI,"Сумма"))||0; a[2]+=mar||0; sagg.set(key,a);
+    const amt = toNum(g(r,XI,"Сумма"))||0;
+    /* последний признак — сумма > 0: строки с нулевой/отрицательной суммой в «Продажи» не идут (как фильтр Сумма > 0 в таблице) */
+    const key=[d,B(str(g(r,XI,"Название филиала"))),si,L("st",str(g(r,XI,"Статус заказа"))),L("pay",str(g(r,XI,"Тип оплаты"))),L("src",str(g(r,XI,"Источник продажи"))),L("pt",str(g(r,XI,"Тип провайдера"))),L("c1",str(g(r,XI,"Категория 1 уровня"))),mar!=null?1:0,amt>0?1:0,bo,no].join("|");
+    const a=sagg.get(key)||[0,0,0]; a[0]+=1; a[1]+=amt; a[2]+=mar||0; sagg.set(key,a);
   }
-  const sales=[...sagg].map(([k,v])=>{const p=k.split("|");return [p[0],+p[1],+p[2],+p[3],+p[4],+p[5],+p[6],+p[7],v[0],+v[1].toFixed(2),+v[2].toFixed(2),+p[8]];});
-  return {meta:Object.assign({stockRows:st.rows.length,salesRows:sa.rows.length,hasMarCol,badDates},meta),skus,branches:brs,lists,stock,sales};
+  const sales=[...sagg].map(([k,v])=>{const p=k.split("|");return [p[0],+p[1],+p[2],+p[3],+p[4],+p[5],+p[6],+p[7],v[0],+v[1].toFixed(2),+v[2].toFixed(2),+p[8],+p[9],+p[10],+p[11]];});
+  const base = st ? {stockRows:st.rows.length} : {stockRows:prev.meta.stockRows,stockDate:prev.meta.stockDate,stockFile:prev.meta.stockFile};
+  return {meta:Object.assign(base,{salesRows:sa.rows.length,hasMarCol,hasSrcCol,badDates},meta),skus,branches:brs,lists,stock,sales};
 }
 
 /* sanity check for snapshots opened from a .json file */
@@ -124,10 +149,14 @@ function compute(){
   const F=S.filt, onl=new Set(P.online), stOK=new Set(P.statuses), kb=new Set(P.keyBrands);
   const chanOf = bi => onl.has(D.branches[bi]) ? "Online" : "Offline";
   const skuOK = D.skus.map(s => (!F.cat || s[3]===F.cat) && (!F.brand || (kb.has(s[2])?s[2]:"Others")===F.brand));
-  // dates
-  const counted = D.sales.filter(r=>stOK.has(D.lists.st[r[3]]));
-  const dates = counted.map(r=>r[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-  const dFrom = dates[0]||null, dTo = dates[dates.length-1]||null;
+  // dates: покрытие и неликвид — по последним covDays дням выгрузки (длинная выгрузка за год иначе «размывает» текущий спрос)
+  const counted0 = D.sales.filter(r=>stOK.has(D.lists.st[r[3]]));
+  const dates = counted0.map(r=>r[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const fullFrom = dates[0]||null, dTo = dates[dates.length-1]||null;
+  const win = Math.max(0, Math.round(Number(P.covDays)||0));
+  const cut0 = (dTo&&win) ? new Date(new Date(dTo+"T00:00:00Z").getTime()-(win-1)*864e5).toISOString().slice(0,10) : null;
+  const dFrom = cut0 && fullFrom && cut0>fullFrom ? cut0 : fullFrom;
+  const counted = dFrom && dFrom!==fullFrom ? counted0.filter(r=>r[0]>=dFrom) : counted0;
   const days = dFrom ? Math.round((new Date(dTo)-new Date(dFrom))/864e5)+1 : 30;
   // avg unit cost per sku from full stock (for sales lacking Разница)
   const ucQ=new Float64Array(D.skus.length), ucC=new Float64Array(D.skus.length);
@@ -205,6 +234,9 @@ function compute(){
     ["Строк в выгрузке остатков", D.meta.stockRows, null],
     ["Строк в выгрузке продаж", D.meta.salesRows, null],
     ["Колонка «Разница» в продажах", D.meta.hasMarCol!==false?"есть":"нет — себестоимость из остатков", D.meta.hasMarCol===false?"warn":"ok"],
+    ["Колонка «Источник продажи» (каналы МП и суперапп)", D.meta.hasSrcCol===false?"нет — МП и Хамби не определятся":"есть", D.meta.hasSrcCol===false?"warn":"ok"],
+    ["Продажи с суммой 0 — не входят в раздел «Продажи», строк", sum(D.sales.filter(r=>r[12]===0),r=>r[8]), null],
+    ["Период покрытия и неликвида", fullFrom&&dFrom!==fullFrom ? "последние "+days+" дн. из "+(Math.round((new Date(dTo)-new Date(fullFrom))/864e5)+1) : "весь период выгрузки", null],
     ["Выручка с себестоимостью из ERP", fmtP(T.srcErp), T.srcErp>0.99?"ok":"warn"],
     ["Продажи с нераспознанной датой, строк", D.meta.badDates||0, D.meta.badDates?"warn":"ok"],
     ["Продажи в неучтённых статусах, шт", sum(D.sales.filter(r=>!stOK.has(D.lists.st[r[3]])),r=>r[8]), null],
@@ -214,11 +246,11 @@ function compute(){
     ["SKU, проданные ниже себестоимости", T.lossN, T.lossN?"warn":"ok"],
     ["Резервная доля COGS (если нет ни «Разницы», ни остатка)", fmtP(fb), null]
   ];
-  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,QC,m30};
+  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,QC,m30};
 }
 
 window.BM = { S, DEF, MATRIX, STATUS,
-  H:{fmtM,fmtI,fmtP,fmt1,fmtD,el,$,sum,css,MATRIX,STATUS,payGroup,statusClass,todayISO},
+  H:{fmtM,fmtI,fmtP,fmt1,fmtD,el,$,sum,css,MATRIX,STATUS,payGroup,statusClass,todayISO,toNum,str},
   parse:{readSheet,detect,buildCompact,validSnapshot,loadXLSX},
   compute };
 })();

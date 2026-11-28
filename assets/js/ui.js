@@ -245,13 +245,20 @@ function renderParams(){
   n.append(t); box.append(n);
   const g=el("div",{class:"card"}); g.append(el("h3",{text:"Финансовые параметры"}));
   const num=(id,lab,v,step)=>{const l=el("label",{for:id});l.append(lab);const i=el("input",{type:"number",id,step,inputmode:"decimal"});i.value=v;l.append(i);return l;};
-  g.append(num("pK","Порог излишка (× нормы)",P.K,"0.1"),num("pRate","Стоимость капитала, % годовых",+(P.rate*100).toFixed(2),"0.5"),el("p",{class:"small muted",text:"Ставка — допущение, уточните у казначейства."}));
+  g.append(num("pK","Порог излишка (× нормы)",P.K,"0.1"),num("pRate","Стоимость капитала, % годовых",+(P.rate*100).toFixed(2),"0.5"),
+    num("pCov","Покрытие и неликвид: продажи за последние N дней (0 — весь период файла)",P.covDays,"1"),
+    el("p",{class:"small muted",text:"Ставка — допущение, уточните у казначейства. Окно продаж нужно, когда загружена выгрузка за год: покрытие считается по свежему спросу, а не по среднему за 11 месяцев."}));
   box.append(g);
+  box.append(ta("pSOnline","«Продажи»: онлайн-филиалы (остальные — офлайн)",P.salesOnline.join("\n"),"Superapps и Marketplace определяются по «Источнику продажи», B2B — по оплате «Перечислением через банк»"));
+  box.append(ta("pSBrands","«Продажи»: бренды в разбивке (остальные — Others)",P.salesBrands.join("\n")));
+  box.append(ta("pSExcl","«Продажи»: статусы, которые не считаются продажей",P.salesExclude.join("\n"),"Строки с суммой 0 не учитываются всегда"));
 }
 function readParams(){
   const lines=id=>$(id).value.split("\n").map(s=>s.trim()).filter(Boolean);
   const norms={}; MATRIX.forEach((m,i)=>{norms[m]=[Math.max(0,Number($("pN"+i+"0").value)||0),Math.max(0,Number($("pN"+i+"1").value)||0)];});
-  return {online:lines("pOnline"),statuses:lines("pStatus"),keyBrands:lines("pBrands"),norms,K:Number($("pK").value)||1.5,rate:Math.max(0,(Number($("pRate").value)||0)/100),abcA:S.params.abcA,abcB:S.params.abcB};
+  /* Object.assign: планы и комментарии раздела «Продажи» хранятся в тех же параметрах и не должны теряться */
+  return Object.assign({},S.params,{online:lines("pOnline"),statuses:lines("pStatus"),keyBrands:lines("pBrands"),norms,K:Number($("pK").value)||1.5,rate:Math.max(0,(Number($("pRate").value)||0)/100),
+    covDays:Math.max(0,Math.round(Number($("pCov").value)||0)),salesOnline:lines("pSOnline"),salesBrands:lines("pSBrands"),salesExclude:lines("pSExcl")});
 }
 function renderHistory(){
   const h=S.history.slice().sort((a,b)=>a.date<b.date?1:-1);
@@ -273,10 +280,16 @@ function renderAll(){
   const md=S.data.meta, st=$("stamp"); st.textContent="";
   if(S.demo) st.append(el("span",{class:"demo",text:"ДЕМО"}));
   const upd=md.uploadedAt&&!isNaN(new Date(md.uploadedAt)) ? " · обновлено "+new Date(md.uploadedAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
-  st.append("Сток на "+fmtD(md.stockDate)+" · продажи "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)+" ("+M.days+" дн.)"+upd);
-  const f=[S.filt.cat,S.filt.brand,S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":""].filter(Boolean);
-  $("filterNote").textContent=f.length?"Фильтр: "+f.join(" · "):"";
+  const win = M.fullFrom && M.dFrom!==M.fullFrom;
+  st.append("Сток на "+fmtD(md.stockDate)+" · продажи "+fmtD(M.fullFrom)+"–"+fmtD(M.dTo)+(win?" · покрытие по последним "+M.days+" дн.":" ("+M.days+" дн.)")+upd);
+  filterNote();
   renderView(S.tab); renderHistory();
+}
+/* фильтр «Склад» (онлайн/офлайн-склад) относится к стоку; в «Продажах» свои 5 каналов, поэтому там он скрыт */
+function filterNote(){
+  const rev=S.tab==="revenue";
+  const f=[S.filt.cat,S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":""].filter(Boolean);
+  $("filterNote").textContent=f.length?"Фильтр: "+f.join(" · "):"";
 }
 const VIEWS={overview:renderOverview,aging:renderAging,matrix:renderMatrix,coverage:renderCoverage,branches:renderBranches,sales:renderSales,actions:renderActions,settings:()=>{}};
 function renderView(v){ if(!M||!VIEWS[v]) return; try{ VIEWS[v](); }catch(e){ console.error("Ошибка отрисовки «"+v+"»:",e); } }
@@ -286,6 +299,7 @@ function selectTab(v,opts={}){
   [...$("tabs").children].forEach(x=>{ const on=x.dataset.v===v; x.setAttribute("aria-selected",String(on)); x.tabIndex=on?0:-1; if(on&&opts.scroll!==false) centerTab(x); });
   document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   $("filters").hidden=v==="settings";
+  const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"; filterNote();
   if(v==="settings") window.BM.parse.loadXLSX().catch(()=>{}); // подгружаем модуль Excel заранее, пока пользователь выбирает файлы
   renderView(v);
   try{ localStorage.setItem("bm-tab",v); }catch(_){}
@@ -310,5 +324,8 @@ const mq=window.matchMedia("(prefers-color-scheme: dark)");
 if(mq.addEventListener) mq.addEventListener("change",()=>renderView(S.tab));
 new MutationObserver(()=>renderView(S.tab)).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 
-window.BM.UI={renderAll,renderParams,readParams,renderHistory,fillFilters,selectTab,table,tiles};
+window.BM.UI={renderAll,renderParams,readParams,renderHistory,fillFilters,selectTab,table,tiles,chart,chipRow,PAL,narrow,trunc,
+  /* отдельные модули (sales.js) добавляют свои вкладки */
+  register:(name,fn)=>{ VIEWS[name]=fn; },
+  rerender:()=>renderView(S.tab)};
 })();

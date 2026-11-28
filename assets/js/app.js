@@ -24,6 +24,7 @@ const IDB=(()=>{
 /* ================= empty state ================= */
 function emptyState(){
   $("stamp").textContent="Данных пока нет";
+  ["revBody","kpiRev"].forEach(id=>{ const e=$(id); if(e) e.textContent=""; });
   const viewer=CL()&&!document.body.classList.contains("admin");
   const text= viewer ? "Администратор ещё не опубликовал данные. Страница обновится сама, когда они появятся."
     : CL() ? "Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP. После публикации дашборд увидят все, у кого есть доступ."
@@ -86,10 +87,14 @@ async function takeFile(file){
     msg(""); updateApply();
   }catch(e){ msg("Не удалось прочитать «"+file.name+"»: "+(e&&e.message||e),"err"); }
 }
+/* только продажи (без нового файла остатков) — если уже есть сохранённый снимок: остатки берутся из него */
+const salesOnly=()=>!S.pending.stock&&!!S.pending.sales&&!!S.data&&!S.demo;
 function updateApply(){
-  const ok=!!(S.pending.stock&&S.pending.sales); $("btnApply").disabled=!ok;
-  $("btnApply").textContent=CL()?"Опубликовать для всех":"Обновить дашборд";
-  $("applyNote").textContent= ok ? (CL()?"Снимок сразу увидят все, у кого есть доступ":"Данные сохранятся только в этом браузере") : "Нужны оба файла";
+  const both=!!(S.pending.stock&&S.pending.sales), so=salesOnly(), ok=both||so; $("btnApply").disabled=!ok;
+  $("btnApply").textContent= so ? (CL()?"Опубликовать продажи для всех":"Обновить продажи") : (CL()?"Опубликовать для всех":"Обновить дашборд");
+  $("applyNote").textContent= so ? "Остатки останутся от снимка на "+fmtD(S.data.meta.stockDate)+" — добавьте файл остатков, чтобы обновить и их"
+    : ok ? (CL()?"Снимок сразу увидят все, у кого есть доступ":"Данные сохранятся только в этом браузере")
+    : S.pending.stock ? "Добавьте отчёт по продажам" : S.pending.sales ? "Нужен и файл остатков: сохранённого снимка пока нет" : "Нужны оба файла (или только продажи, если снимок уже есть)";
 }
 Object.entries(drops).forEach(([k,[d,f]])=>{
   const dz=$(d), inp=$(f);
@@ -105,12 +110,15 @@ window.addEventListener("drop",e=>{ if(!e.target.closest||!e.target.closest(".dr
 $("btnApply").addEventListener("click",async()=>{
   const btn=$("btnApply"); btn.disabled=true;
   try{
-    const sd=$("stockDate").value||todayISO();
-    const data=PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()});
+    const so=salesOnly(), sd=so?S.data.meta.stockDate:($("stockDate").value||todayISO());
+    const data= so
+      ? PZ.buildCompact(null,S.pending.sales.sh,{salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.data)
+      : PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()});
     const h=historyDoc(data);
     const hist=upsertHist(S.demo?[]:S.history,h);
     S.pending={stock:null,sales:null}; $("fnStock").textContent=""; $("fnSales").textContent=""; $("fileStock").value=""; $("fileSales").value="";
-    await commitData(data,hist,"Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.",[h]);
+    await commitData(data,hist, so ? "Готово: продажи обновлены — "+data.meta.salesRows.toLocaleString("ru-RU")+" строк; остатки прежние, на "+fmtD(sd)+"."
+      : "Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.",[h]);
   }catch(e){
     msg("Не удалось обновить: "+((e&&e.message)||String(e)),"err");
   } finally { updateApply(); }
@@ -146,7 +154,7 @@ $("btnExport").addEventListener("click",()=>{
   document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
 });
 $("btnClear").addEventListener("click",async()=>{
-  if(!window.confirm("Удалить сохранённый снимок, историю и параметры из этого браузера? Исходные файлы на компьютере не затрагиваются.")) return;
+  if(!window.confirm("Удалить сохранённый снимок, историю, параметры, планы и комментарии из этого браузера? Исходные файлы на компьютере не затрагиваются.")) return;
   await IDB.del("snapshot"); LS.del("bm-history"); LS.del("bm-params");
   S.data=null; S.history=[]; S.demo=false; S.params=JSON.parse(JSON.stringify(BM.DEF));
   UI.renderParams(); UI.renderAll(); UI.renderHistory(); $("btnExport").disabled=true; emptyState();
@@ -169,7 +177,9 @@ $("btnSaveParams").addEventListener("click",async()=>{
   $("paramsNote").textContent = LS.set("bm-params",p) ? "Сохранено в этом браузере" : "Применено до перезагрузки страницы (хранилище браузера недоступно)";
 });
 $("btnResetParams").addEventListener("click",()=>{
-  S.params=JSON.parse(JSON.stringify(BM.DEF)); if(!CL()) LS.del("bm-params"); UI.renderParams(); UI.fillFilters(); UI.renderAll();
+  /* планы и комментарии раздела «Продажи» — не параметры расчёта, их не сбрасываем */
+  S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),{salesPlans:S.params.salesPlans||{},salesNotes:S.params.salesNotes||{}});
+  if(!CL()) LS.set("bm-params",S.params); UI.renderParams(); UI.fillFilters(); UI.renderAll();
   $("paramsNote").textContent= CL()&&document.body.classList.contains("admin") ? "Стандартные значения подставлены — нажмите «Сохранить для всех», чтобы применить их для всех" : "Стандартные параметры восстановлены";
 });
 
@@ -181,16 +191,16 @@ function demoSheets(){
   const cats=[["Смартфоны","Телефоны"],["Планшеты","Телефоны"],["Наушники","Аксессуары"],["Чехлы","Аксессуары"],["Зарядные устройства","Аксессуары"],["Умные часы","Гаджеты"]];
   const mats=["NEW","Active","Active","Active","EOL_Active","EOL_Clearance","OLD","0"];
   const brs=["Онлайн склад (ГО)","IT-Park","Uzum FBO","Uzum FBS/DBS","Демо-филиал Север","Демо-филиал Юг","Демо-филиал Восток","Демо-филиал Запад","Демо-филиал Центр","Демо-филиал Река","Демо-филиал Парк","Демо-филиал Рынок"];
-  const pays=["Наличные","Карта Uzcard","Карта Humo","Alif nasiya 6","Alif nasiya 12","TBC nasiya 12","Click","Payme"];
-  const sts=["done","done","done","done","done","done","packed","placed","pick_up","cancelled"];
-  const srcs=["Сайт","Приложение","Маркетплейс",null];
+  const pays=["Наличными","Картой","Картой","Alif nasiya (12 мес., 38%)","Alif nasiya (6 мес., 25%)","TBC Nasiya (12 мес., 39%)","Оплата онлайн через Beepul","Перечислением через банк"];
+  const sts=["done","done","done","done","done","done","packed","placed","pick_up","canceled"];
+  const srcs=["","","","","","hambi_app","uzum_market","uzum_market","yandex_market",null];
   const skus=[]; for(let i=0;i<90;i++){ const b=pick(brands), c=pick(cats); skus.push({ess:String(900000+i),name:b+" Демо "+c[0].toLowerCase()+" "+String(i+1).padStart(3,"0"),b,c:c[0],c1:c[1],m:pick(mats),cost:pick([180e3,420e3,950e3,2.4e6,4.9e6,8.7e6,13.5e6]),prov:R()<.15?"Комиссионный":"Собственный",pop:R()}); }
   const stH=["Название товара","Категория","Остаток","Бренд","Филиал","Product ESS ID","Тип провайдера","Цена","Матрица"], stR=[];
   for(const s of skus){ const n=1+Math.floor(R()*5); for(let j=0;j<n;j++){ const q=1+Math.floor(R()*(s.pop<.2?14:7)); const uc=s.cost*(R()<.2?1.07:1); stR.push([s.name,s.c,q,s.b,pick(brs),s.ess,s.prov,Math.round(uc*q),s.m]); } }
   for(const s of skus.slice(0,6)) s.oos=true; // продаются, но нет на складе
   const saH=["Дата выдачи","Название продукта","Название филиала","ESS_ID","Сумма","Тип оплаты","Статус заказа","Категория","Бренд","Тип провайдера","Матрица","Разница","Источник продажи","Категория 1 уровня"], saR=[];
   const end=new Date(todayISO()+"T00:00:00Z");
-  for(let d=29;d>=0;d--){ const day=new Date(end.getTime()-(d+1)*864e5).toISOString().slice(0,10);
+  for(let d=125;d>=0;d--){ const day=new Date(end.getTime()-(d+1)*864e5).toISOString().slice(0,10);
     for(const s of skus){ if(s.pop<.22) continue; const k=Math.floor(R()*s.pop*2.6); for(let j=0;j<k;j++){ const price=s.cost*(0.95+R()*0.3); saR.push([day,s.name,pick(brs),s.ess,Math.round(price),pick(pays),pick(sts),s.c,s.b,s.prov,s.m,Math.round(price-s.cost),pick(srcs),s.c1]); } } }
   const oosSet=new Set(skus.filter(s=>s.oos).map(s=>s.name));
   return {st:{head:stH,rows:stR.filter(r=>!oosSet.has(r[0]))},sa:{head:saH,rows:saR}};
