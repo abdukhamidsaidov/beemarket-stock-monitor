@@ -140,8 +140,41 @@ tfoot td{font-weight:600;background:var(--soft);position:sticky;bottom:0}
 footer.foot{border-top:1px solid var(--line);color:var(--muted);font-size:12px;padding-block:16px calc(16px + env(safe-area-inset-bottom,0px))}
 footer.foot .wrap{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between}
 
+
+/* ---------- режимы: локальный / общая база (cloud) и роли ---------- */
+body:not(.cloud) [data-mode="cloud"]{display:none!important}
+body.cloud [data-mode="local"]{display:none!important}
+body.cloud:not(.admin) [data-role="admin"]{display:none!important}
+body:not(.cloud) [data-role="viewer"], body.admin [data-role="viewer"]{display:none!important}
+body.anon nav.tabs, body.anon #filters, body.anon .view, body.anon .stamp{display:none!important}
+body.booting .view{visibility:hidden}
+
+/* ---------- вход ---------- */
+.login{display:flex;justify-content:center;padding:48px 0 24px}
+.login-card{width:100%;max-width:400px;display:flex;flex-direction:column;gap:12px;padding:24px}
+.login-card h2{margin:0}
+.login-card p{margin:0}
+.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.field input{font:15px var(--f-body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.login-card .btn{justify-content:center;padding:11px 14px}
+input[type=email],input[type=password]{font:13px var(--f-body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%}
+
+/* ---------- пользователь в шапке ---------- */
+.who{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-left:auto;min-width:0}
+.who-mail{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.who-role{background:var(--soft);border-radius:999px;padding:1px 8px;font-weight:600;color:var(--ink);white-space:nowrap}
+.linkbtn{background:none;border:0;padding:4px 2px;font:600 12px var(--f-body);color:var(--info);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.newdata{display:inline-flex;align-items:center;gap:6px;margin-left:8px;background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:2px 10px;font:600 12px var(--f-body);cursor:pointer}
+#membersTable select{font-size:12px;padding:3px 6px}
+#memberForm input[type=email]{flex:1 1 220px}
+#passForm input[type=password]{flex:1 1 180px}
+
 /* ---------- mobile ---------- */
 @media (max-width:640px){
+  .who{order:2}
+  .who-mail,.who-role{display:none}
+  .login{padding-top:24px}
+  input[type=email],input[type=password],.field input{font-size:16px}
   .topin{padding-block:8px;gap:6px 12px}
   .brand h1{font-size:16px}
   .stamp{font-size:11px;flex-basis:100%;order:3}
