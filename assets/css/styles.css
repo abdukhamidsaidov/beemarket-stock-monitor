@@ -208,3 +208,13 @@ input[type=email],input[type=password]{font:13px var(--f-body);color:var(--ink);
   .tablebox{max-height:none;overflow:visible}
 }
 input.sr-only:focus-visible + label{outline:2px solid var(--accent);outline-offset:2px}
+/* ---------- управление сотрудниками ---------- */
+#memberForm input[type=text]{flex:1 1 170px;font-family:var(--f-num)}
+.creds{background:var(--panel);border:1px solid var(--ok);border-radius:var(--r);padding:12px 14px;margin:10px 0;font-size:13px}
+.creds pre{font:13px/1.6 var(--f-num);margin:6px 0 10px;white-space:pre-wrap;word-break:break-all}
+.creds .toolbar{margin:0}
+.rowacts{display:flex;gap:10px;justify-content:flex-start}
+.linkbtn.bad{color:var(--bad)}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:var(--soft);color:var(--muted)}
+.tag.warn{background:var(--warn-soft);color:var(--warn)}
+@media (max-width:640px){ #memberForm input[type=text]{font-size:16px} }
