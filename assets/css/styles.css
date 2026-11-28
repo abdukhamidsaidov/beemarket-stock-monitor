@@ -218,3 +218,30 @@ input.sr-only:focus-visible + label{outline:2px solid var(--accent);outline-offs
 .tag{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:var(--soft);color:var(--muted)}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
 @media (max-width:640px){ #memberForm input[type=text]{font-size:16px} }
+/* ---------- раздел «Продажи» ---------- */
+.revbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:18px 0 6px}
+.revtools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.chips.seg .chip{font-size:13px;padding:7px 13px}
+#revNote{margin:4px 0 0}
+.grid.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+td.up{color:var(--ok)} td.down{color:var(--bad)}
+td.strong,th.strong,.strong{font-weight:600}
+td .tag{margin-left:6px;vertical-align:1px}
+td.note-cell{white-space:normal;min-width:200px;max-width:360px;text-align:left;font-family:var(--f-body);color:var(--muted)}
+td.note-cell input{width:100%;min-width:200px;font:13px var(--f-body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+table.pivot .tog{font:600 13px var(--f-body);color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+table.pivot tr.grp td{background:var(--panel)}
+table.pivot tr.sub td{font-size:12px;color:var(--muted)}
+table.pivot tr.sub td:first-child{padding-left:28px;white-space:normal;min-width:240px;max-width:420px}
+details.plan-ed>summary{cursor:pointer;font-weight:600;font-size:13px}
+details.plan-ed[open]>summary{margin-bottom:8px}
+table.plan input{width:96px;text-align:right;font:13px var(--f-num);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+table.plan td,table.plan th{padding:5px 8px}
+@media (max-width:640px){
+  .revbar{margin-top:12px}
+  .chips.seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%;padding-bottom:2px}
+  .chips.seg::-webkit-scrollbar{display:none}
+  .chips.seg .chip{flex:none}
+  table.plan input,td.note-cell input{font-size:16px}
+}
+@media print{ .revtools,#revTabs{display:none} }
