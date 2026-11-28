@@ -1,8 +1,11 @@
-/* BeeMarket Stock Monitor — data flow: upload, local storage, snapshot import/export, demo, boot.
-   Сервера нет: всё считается и хранится в браузере пользователя (GitHub Pages отдаёт только статику). */
+/* BeeMarket Stock Monitor — data flow: upload, storage, snapshot import/export, demo, boot.
+   Два режима:
+   • локальный (config.js пустой) — всё хранится только в этом браузере;
+   • общая база (config.js заполнен) — вход по аккаунту, администратор публикует снимок для всех (см. cloud.js). */
 (function(){
 "use strict";
 const BM=window.BM, S=BM.S, UI=BM.UI, PZ=BM.parse, {el,$,fmtD,todayISO}=BM.H;
+const CL=()=>BM.cloud&&BM.cloud.enabled;
 const msg=(t,kind)=>{const b=$("uploadMsg");b.textContent="";if(t)b.append(el("div",{class:"msg "+(kind||"info"),text:t}));};
 
 /* ================= storage: IndexedDB для снимка (может весить мегабайты), localStorage для мелочей ================= */
@@ -21,14 +24,20 @@ const IDB=(()=>{
 /* ================= empty state ================= */
 function emptyState(){
   $("stamp").textContent="Данных пока нет";
+  const viewer=CL()&&!document.body.classList.contains("admin");
+  const text= viewer ? "Администратор ещё не опубликовал данные. Страница обновится сама, когда они появятся."
+    : CL() ? "Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP. После публикации дашборд увидят все, у кого есть доступ."
+    : "Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP — дашборд посчитается прямо в браузере. Или откройте демо с вымышленными данными, чтобы посмотреть, как всё устроено.";
   document.querySelectorAll(".view:not(#v-settings)").forEach(v=>{
-    if(v.querySelector(".empty.boot")) return;
-    const box=el("div",{class:"empty boot"});
-    box.append(el("p",{text:"Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP — дашборд посчитается прямо в браузере. Или откройте демо с вымышленными данными, чтобы посмотреть, как всё устроено."}));
-    const acts=el("div",{class:"acts"});
-    const b1=el("button",{type:"button",class:"btn",text:"Загрузить выгрузки"}); b1.onclick=()=>UI.selectTab("settings");
-    const b2=el("button",{type:"button",class:"btn ghost",text:"Показать демо"}); b2.onclick=loadDemo;
-    acts.append(b1,b2); box.append(acts); v.prepend(box);
+    const old=v.querySelector(".empty.boot"); if(old) old.remove();
+    const box=el("div",{class:"empty boot"}); box.append(el("p",{text}));
+    if(!viewer){
+      const acts=el("div",{class:"acts"});
+      const b1=el("button",{type:"button",class:"btn",text:"Загрузить выгрузки"}); b1.onclick=()=>UI.selectTab("settings"); acts.append(b1);
+      if(!CL()){ const b2=el("button",{type:"button",class:"btn ghost",text:"Показать демо"}); b2.onclick=loadDemo; acts.append(b2); }
+      box.append(acts);
+    }
+    v.prepend(box);
   });
 }
 function clearEmpty(){ document.querySelectorAll(".empty.boot").forEach(e=>e.remove()); }
@@ -42,8 +51,18 @@ function historyDoc(data,src){
 const upsertHist=(arr,h)=>arr.filter(x=>x.date!==h.date).concat([h]);
 const validHist=h=>Array.isArray(h)?h.filter(x=>x&&typeof x==="object"&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||""))&&isFinite(x.st)):[];
 
-/* ================= persist real data ================= */
-async function commitData(data,hist,note){
+/* ================= persist: локально или публикация в общую базу ================= */
+async function commitData(data,hist,note,newEntries){
+  if(CL()){
+    msg("Публикую снимок для всех…","info");
+    try{
+      await BM.cloud.publish(data,newEntries||[]);
+      S.demo=false; S.data=data; S.history=await BM.cloud.loadHistory().catch(()=>hist);
+      afterData();
+      msg(note+" Опубликовано: данные уже видят все, у кого есть доступ.","ok");
+    }catch(e){ msg("Не удалось опубликовать: "+BM.cloud.errText(e),"err"); }
+    return;
+  }
   S.demo=false; S.data=data; S.history=hist;
   const okHist=LS.set("bm-history",hist);
   const okSnap=await IDB.set("snapshot",data);
@@ -55,6 +74,7 @@ async function commitData(data,hist,note){
 /* ================= upload flow ================= */
 const drops={stock:["dropStock","fileStock","fnStock"],sales:["dropSales","fileSales","fnSales"]};
 async function takeFile(file){
+  if(CL()&&!document.body.classList.contains("admin")) return;
   if(/\.json$/i.test(file.name)) return importSnapshot(file);
   try{
     msg("Читаю «"+file.name+"»…","info");
@@ -66,7 +86,11 @@ async function takeFile(file){
     msg(""); updateApply();
   }catch(e){ msg("Не удалось прочитать «"+file.name+"»: "+(e&&e.message||e),"err"); }
 }
-function updateApply(){ const ok=!!(S.pending.stock&&S.pending.sales); $("btnApply").disabled=!ok; $("applyNote").textContent= ok ? "Данные сохранятся только в этом браузере" : "Нужны оба файла"; }
+function updateApply(){
+  const ok=!!(S.pending.stock&&S.pending.sales); $("btnApply").disabled=!ok;
+  $("btnApply").textContent=CL()?"Опубликовать для всех":"Обновить дашборд";
+  $("applyNote").textContent= ok ? (CL()?"Снимок сразу увидят все, у кого есть доступ":"Данные сохранятся только в этом браузере") : "Нужны оба файла";
+}
 Object.entries(drops).forEach(([k,[d,f]])=>{
   const dz=$(d), inp=$(f);
   inp.addEventListener("change",()=>{ if(inp.files[0]) takeFile(inp.files[0]); });
@@ -83,9 +107,10 @@ $("btnApply").addEventListener("click",async()=>{
   try{
     const sd=$("stockDate").value||todayISO();
     const data=PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()});
-    const hist=upsertHist(S.demo?[]:S.history,historyDoc(data));
+    const h=historyDoc(data);
+    const hist=upsertHist(S.demo?[]:S.history,h);
     S.pending={stock:null,sales:null}; $("fnStock").textContent=""; $("fnSales").textContent=""; $("fileStock").value=""; $("fileSales").value="";
-    await commitData(data,hist,"Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.");
+    await commitData(data,hist,"Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.",[h]);
   }catch(e){
     msg("Не удалось обновить: "+((e&&e.message)||String(e)),"err");
   } finally { updateApply(); }
@@ -98,17 +123,18 @@ async function importSnapshot(file){
     const j=JSON.parse(await file.text());
     if(Array.isArray(j)){ // history.json
       const h=validHist(j); if(!h.length) throw new Error("в файле нет записей истории");
-      let hist=S.demo?[]:S.history.slice(); h.forEach(x=>hist=upsertHist(hist,x));
-      S.history=hist; LS.set("bm-history",hist); UI.renderAll(); UI.renderHistory();
+      if(CL()){ await BM.cloud.upsertHistory(h); S.history=await BM.cloud.loadHistory(); }
+      else { let hist=S.demo?[]:S.history.slice(); h.forEach(x=>hist=upsertHist(hist,x)); S.history=hist; LS.set("bm-history",hist); }
+      UI.renderAll(); UI.renderHistory();
       msg("История загрузок дополнена: "+h.length+" записей.","ok"); return;
     }
     const data = j&&j.data&&j.data.meta ? j.data : j; // формат сайта {format,data,history} и формат артефакта {ver,data}
     if(!PZ.validSnapshot(data)) throw new Error("структура файла не похожа на снимок BeeMarket Stock Monitor");
     if(!data.meta.stockDate) data.meta.stockDate=todayISO();
-    let hist=S.demo?[]:S.history.slice();
-    validHist(j.history).forEach(x=>hist=upsertHist(hist,x));
-    if(!hist.some(x=>x.date===data.meta.stockDate)) hist=upsertHist(hist,historyDoc(data,"Снимок "+file.name));
-    await commitData(data,hist,"Снимок «"+file.name+"» открыт: сток на "+fmtD(data.meta.stockDate)+".");
+    let hist=S.demo?[]:S.history.slice(); const fresh=[];
+    validHist(j.history).forEach(x=>{ hist=upsertHist(hist,x); fresh.push(x); });
+    if(!hist.some(x=>x.date===data.meta.stockDate)){ const hd=historyDoc(data,"Снимок "+file.name); hist=upsertHist(hist,hd); fresh.push(hd); }
+    await commitData(data,hist,"Снимок «"+file.name+"» открыт: сток на "+fmtD(data.meta.stockDate)+".",fresh);
   }catch(e){ msg("Не удалось открыть снимок: "+((e&&e.message)||String(e)),"err"); }
 }
 $("fileSnap").addEventListener("change",e=>{ const f=e.target.files[0]; if(f) importSnapshot(f); e.target.value=""; });
@@ -128,16 +154,26 @@ $("btnClear").addEventListener("click",async()=>{
 });
 
 /* ================= parameters ================= */
-$("btnSaveParams").addEventListener("click",()=>{
+function paramsButtons(){
+  const admin=document.body.classList.contains("admin");
+  $("btnSaveParams").textContent = !CL() ? "Сохранить параметры" : admin ? "Сохранить для всех" : "Применить (только у меня)";
+}
+$("btnSaveParams").addEventListener("click",async()=>{
   const p=UI.readParams(); S.params=p; UI.fillFilters(); UI.renderAll();
+  if(CL()){
+    if(!document.body.classList.contains("admin")){ $("paramsNote").textContent="Применено только у вас до перезагрузки страницы"; return; }
+    try{ await BM.cloud.saveParams(p); $("paramsNote").textContent="Сохранено для всех"; }
+    catch(e){ $("paramsNote").textContent="Не сохранилось: "+BM.cloud.errText(e); }
+    return;
+  }
   $("paramsNote").textContent = LS.set("bm-params",p) ? "Сохранено в этом браузере" : "Применено до перезагрузки страницы (хранилище браузера недоступно)";
 });
 $("btnResetParams").addEventListener("click",()=>{
-  S.params=JSON.parse(JSON.stringify(BM.DEF)); LS.del("bm-params"); UI.renderParams(); UI.fillFilters(); UI.renderAll();
-  $("paramsNote").textContent="Стандартные параметры восстановлены";
+  S.params=JSON.parse(JSON.stringify(BM.DEF)); if(!CL()) LS.del("bm-params"); UI.renderParams(); UI.fillFilters(); UI.renderAll();
+  $("paramsNote").textContent= CL()&&document.body.classList.contains("admin") ? "Стандартные значения подставлены — нажмите «Сохранить для всех», чтобы применить их для всех" : "Стандартные параметры восстановлены";
 });
 
-/* ================= demo: вымышленные данные, ничего не сохраняется ================= */
+/* ================= demo: вымышленные данные, ничего не сохраняется (только локальный режим) ================= */
 function rng(seed){ return ()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 function demoSheets(){
   const R=rng(20261119), pick=a=>a[Math.floor(R()*a.length)];
@@ -160,6 +196,7 @@ function demoSheets(){
   return {st:{head:stH,rows:stR.filter(r=>!oosSet.has(r[0]))},sa:{head:saH,rows:saR}};
 }
 function loadDemo(){
+  if(CL()) return;
   try{
     const {st,sa}=demoSheets();
     const data=PZ.buildCompact(st,sa,{stockDate:todayISO(),stockFile:"demo",salesFile:"demo",uploadedAt:new Date().toISOString(),demo:true});
@@ -174,12 +211,20 @@ function loadDemo(){
 }
 $("btnDemo").addEventListener("click",loadDemo);
 
+BM.app={afterData,emptyState,clearEmpty,msg,updateApply,paramsButtons,LS};
+
 /* ================= boot ================= */
 (async function boot(){
+  let tab="overview"; try{ tab=localStorage.getItem("bm-tab")||tab; }catch(_){}
+  if(CL()){ // общая база: вход, роль, загрузка опубликованного снимка
+    UI.renderParams(); paramsButtons(); updateApply();
+    UI.selectTab(tab,{scroll:false});
+    await BM.cloud.boot();
+    return;
+  }
   const p=LS.get("bm-params",null); if(p&&typeof p==="object"&&Array.isArray(p.online)&&p.norms) S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),p);
   S.history=validHist(LS.get("bm-history",[]));
-  UI.renderParams(); updateApply();
-  let tab="overview"; try{ tab=localStorage.getItem("bm-tab")||tab; }catch(_){}
+  UI.renderParams(); paramsButtons(); updateApply();
   UI.selectTab(tab,{scroll:false});
   const snap=await IDB.get("snapshot");
   if(snap&&PZ.validSnapshot(snap)){ S.data=snap; afterData(); }
