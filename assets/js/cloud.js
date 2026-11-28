@@ -32,8 +32,22 @@ cloud.errText=e=>{
   if(/Failed to fetch|NetworkError|Load failed/i.test(m)) return "нет связи с базой — проверьте интернет";
   if(/JWT expired|session/i.test(m)) return "сессия истекла — войдите заново";
   if(/weak|at least|characters/i.test(m)) return "слишком простой пароль";
+  if(/same_password|should be different/i.test(m)) return "новый пароль должен отличаться от временного";
+  if(/Requested function was not found|NOT_FOUND|404/i.test(m)) return "функция управления сотрудниками (bm-admin) не развёрнута в Supabase";
   return m;
 };
+/* вызов серверной функции bm-admin (создание/сброс/удаление аккаунтов) */
+async function adminCall(body){
+  const {data,error}=await cloud.sb.functions.invoke("bm-admin",{body});
+  if(error){
+    let m=error.message||String(error);
+    try{ const j=await error.context.json(); if(j&&(j.error||j.message)) m=j.error||j.message; }catch(_){}
+    throw new Error(m);
+  }
+  if(data&&data.error) throw new Error(data.error);
+  return data;
+}
+cloud.adminCall=adminCall;
 
 /* ---------- данные ---------- */
 cloud.myRole=async()=>{ const r=await q(cloud.sb.from("bm_members").select("role").eq("email",cloud.email).maybeSingle()); return r?r.role:null; };
@@ -77,6 +91,20 @@ async function enter(session){
     return;
   }
   cloud.role=role;
+  const meta=(session.user&&session.user.user_metadata)||{};
+  if(meta.must_change_password){ showPwChange(); return; }
+  await openDashboard();
+}
+function showPwChange(){
+  body.classList.add("anon"); body.classList.remove("booting");
+  $("loginBox").hidden=true; $("pwBox").hidden=false;
+  $("who").hidden=false; $("whoEmail").textContent=cloud.email; $("whoRole").textContent="смена пароля";
+  $("pwMsg").textContent="";
+  setTimeout(()=>{ const e=$("pwNew"); if(e) e.focus(); },50);
+}
+async function openDashboard(){
+  const role=cloud.role;
+  $("pwBox").hidden=true;
   body.classList.toggle("admin",role==="admin");
   hideLogin();
   $("who").hidden=false; $("whoEmail").textContent=cloud.email; $("whoEmail").title=cloud.email; $("whoRole").textContent=role==="admin"?"админ":"просмотр";
@@ -121,38 +149,100 @@ function startWatch(){
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) check(); });
 }
 
-/* ---------- доступ (только админ) ---------- */
+/* ---------- сотрудники и доступ (только админ) ---------- */
 const ROLE_RU={admin:"Администратор",viewer:"Просмотр"};
+const SITE_URL="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/";
+function note(text,kind){ const b=$("memberNote"); b.textContent=""; if(text) b.append(el("div",{class:"msg "+(kind||"info"),text})); }
+/* временный пароль: 12 символов без похожих букв и цифр (0/O, 1/l/I) */
+function genPassword(){
+  const A="ABCDEFGHJKMNPQRSTUVWXYZ", a="abcdefghijkmnpqrstuvwxyz", d="23456789", all=A+a+d;
+  const r=new Uint32Array(12); crypto.getRandomValues(r);
+  const ch=[...r].map((x,i)=> i===0?A[x%A.length]: i===1?a[x%a.length]: i===2?d[x%d.length]: all[x%all.length]);
+  for(let i=ch.length-1;i>0;i--){ const j=r[i]%(i+1); [ch[i],ch[j]]=[ch[j],ch[i]]; }
+  return ch.join("");
+}
+/* карточка с данными для входа — админ копирует и передаёт сотруднику */
+function showCreds(email,password,title){
+  const b=$("memberNote"); b.textContent="";
+  const text="Сайт: "+SITE_URL+"\nЛогин: "+email+"\nВременный пароль: "+password+"\nПри первом входе сайт попросит придумать свой пароль.";
+  const box=el("div",{class:"creds"}); box.append(el("b",{text:title}),el("pre",{text}));
+  const bar=el("div",{class:"toolbar"});
+  const copy=el("button",{type:"button",class:"btn ghost",text:"Скопировать"});
+  copy.onclick=async()=>{ try{ await navigator.clipboard.writeText(text); copy.textContent="Скопировано ✓"; }catch(_){ copy.textContent="Выделите текст и скопируйте вручную"; } };
+  bar.append(copy,el("span",{class:"small muted",text:"Пароль показывается один раз — передайте его лично или в рабочем мессенджере."}));
+  box.append(bar); b.append(box);
+}
+const fmtLogin=r=> !r.has_login ? el("span",{class:"tag warn",text:"нет аккаунта"})
+  : r.must_change ? el("span",{class:"tag warn",text:r.last_sign_in_at?"ждёт смены пароля":"ещё не входил"})
+  : r.last_sign_in_at ? document.createTextNode(new Date(r.last_sign_in_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}))
+  : el("span",{class:"tag",text:"ещё не входил"});
 async function renderMembers(){
-  if(ref) $("lnkUsers").href="https://supabase.com/dashboard/project/"+ref+"/auth/users";
-  let list=[];
-  try{ list=await cloud.members(); }catch(e){ $("memberNote").textContent="Список не загрузился: "+cloud.errText(e); return; }
+  let list=[], viaFn=true;
+  try{ list=(await adminCall({action:"list_users"})).users||[]; }
+  catch(e){ viaFn=false; try{ list=await cloud.members(); }catch(_){} note("Управление аккаунтами недоступно: "+cloud.errText(e),"err"); }
   BM.UI.table("membersTable",[
     {key:"email",label:"Почта",l:1},
     {key:"role",label:"Роль",l:1,render:(td,v,r)=>{
       if(r.email===cloud.email){ td.textContent=ROLE_RU[v]+" (вы)"; return; }
       const s=el("select",{"aria-label":"Роль "+r.email}); ["viewer","admin"].forEach(x=>s.append(el("option",{value:x,text:ROLE_RU[x]}))); s.value=v;
-      s.onchange=async()=>{ try{ await q(cloud.sb.from("bm_members").update({role:s.value}).eq("email",r.email)); $("memberNote").textContent="Роль "+r.email+" изменена"; }catch(e){ $("memberNote").textContent="Не изменилось: "+cloud.errText(e); s.value=v; } };
+      s.onchange=async()=>{ try{ await q(cloud.sb.from("bm_members").update({role:s.value}).eq("email",r.email)); note("Роль "+r.email+": "+ROLE_RU[s.value],"ok"); }catch(e){ note("Роль не изменилась: "+cloud.errText(e),"err"); s.value=v; } };
       td.append(s);
     }},
-    {key:"created_at",label:"С",l:1,f:v=>new Date(v).toLocaleDateString("ru-RU")},
+    {key:"last_sign_in_at",label:"Последний вход",l:1,render:(td,v,r)=>{ if(viaFn) td.append(fmtLogin(r)); else td.textContent="—"; }},
+    {key:"created_at",label:"Добавлен",l:1,f:v=>new Date(v).toLocaleDateString("ru-RU")},
     {key:"x",label:"",l:1,render:(td,v,r)=>{
-      if(r.email===cloud.email) return;
-      const b=el("button",{type:"button",class:"linkbtn",text:"Закрыть доступ"});
-      b.onclick=async()=>{
-        if(!window.confirm("Закрыть доступ к данным для "+r.email+"? Аккаунт для входа останется — удалить его можно в Supabase → Authentication → Users.")) return;
-        try{ await q(cloud.sb.from("bm_members").delete().eq("email",r.email)); $("memberNote").textContent="Доступ для "+r.email+" закрыт"; renderMembers(); }catch(e){ $("memberNote").textContent="Не получилось: "+cloud.errText(e); }
+      if(r.email===cloud.email||!viaFn) return;
+      const wrap=el("div",{class:"rowacts"});
+      const reset=el("button",{type:"button",class:"linkbtn",text:"Сбросить пароль"});
+      reset.onclick=async()=>{
+        if(!window.confirm("Выдать "+r.email+" новый временный пароль? Старый перестанет работать.")) return;
+        const pw=genPassword();
+        try{ await adminCall({action:"reset_password",email:r.email,password:pw}); showCreds(r.email,pw,"Новый временный пароль для "+r.email); renderMembers(); }
+        catch(e){ note("Пароль не сброшен: "+cloud.errText(e),"err"); }
       };
-      td.append(b);
+      const del=el("button",{type:"button",class:"linkbtn bad",text:"Удалить"});
+      del.onclick=async()=>{
+        if(!window.confirm("Удалить аккаунт "+r.email+"? Он сразу потеряет доступ к дашборду. Отменить нельзя — понадобится создать аккаунт заново.")) return;
+        try{ await adminCall({action:"delete_user",email:r.email}); note("Аккаунт "+r.email+" удалён","ok"); renderMembers(); }
+        catch(e){ note("Не удалось удалить: "+cloud.errText(e),"err"); }
+      };
+      wrap.append(reset,del); td.append(wrap);
     }}
   ],list,{empty:"Пока никого нет"});
 }
+$("btnGenPass").addEventListener("click",()=>{ $("memberPass").value=genPassword(); });
 $("memberForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const email=$("memberEmail").value.trim().toLowerCase(), role=$("memberRole").value;
-  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ $("memberNote").textContent="Введите почту полностью"; return; }
-  try{ await q(cloud.sb.from("bm_members").upsert({email,role},{onConflict:"email"})); $("memberEmail").value=""; $("memberNote").textContent="Доступ выдан: "+email+". Если аккаунта для входа ещё нет — создайте его в Supabase."; renderMembers(); }
-  catch(err){ $("memberNote").textContent="Не получилось: "+cloud.errText(err); }
+  if(!$("memberPass").value) $("memberPass").value=genPassword();
+  const password=$("memberPass").value;
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ note("Введите почту полностью","err"); return; }
+  if(password.length<10){ note("Временный пароль — не короче 10 символов","err"); return; }
+  const btn=$("btnCreateUser"); btn.disabled=true; btn.textContent="Создаю…";
+  try{
+    await adminCall({action:"create_user",email,role,password});
+    $("memberEmail").value=""; $("memberPass").value="";
+    showCreds(email,password,"Аккаунт создан: "+email+" ("+ROLE_RU[role]+")");
+    renderMembers();
+  }catch(err){ note("Аккаунт не создан: "+cloud.errText(err),"err"); }
+  finally{ btn.disabled=false; btn.textContent="Создать аккаунт"; }
+});
+
+/* ---------- первый вход: временный пароль → свой ---------- */
+$("pwForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const a=$("pwNew").value, b=$("pwNew2").value, m=$("pwMsg"), btn=$("btnPw");
+  const say=(t,k)=>{ m.textContent=""; if(t) m.append(el("div",{class:"msg "+(k||"err"),text:t})); };
+  if(a.length<10){ say("Пароль должен быть не короче 10 символов"); return; }
+  if(a!==b){ say("Пароли не совпадают"); return; }
+  btn.disabled=true; btn.textContent="Сохраняю…";
+  try{
+    const {error}=await cloud.sb.auth.updateUser({password:a,data:{must_change_password:false}});
+    if(error) throw error;
+    $("pwNew").value=""; $("pwNew2").value="";
+    await openDashboard();
+  }catch(err){ say("Не получилось: "+cloud.errText(err)); }
+  finally{ btn.disabled=false; btn.textContent="Сохранить и войти"; }
 });
 
 /* ---------- смена пароля ---------- */
@@ -161,7 +251,7 @@ $("passForm").addEventListener("submit",async e=>{
   const a=$("newPass").value, b=$("newPass2").value, note=$("passNote");
   if(a.length<10){ note.textContent="Пароль должен быть не короче 10 символов"; return; }
   if(a!==b){ note.textContent="Пароли не совпадают"; return; }
-  try{ const {error}=await cloud.sb.auth.updateUser({password:a}); if(error) throw error; $("newPass").value=""; $("newPass2").value=""; note.textContent="Пароль изменён"; }
+  try{ const {error}=await cloud.sb.auth.updateUser({password:a,data:{must_change_password:false}}); if(error) throw error; $("newPass").value=""; $("newPass2").value=""; note.textContent="Пароль изменён"; }
   catch(err){ note.textContent="Не получилось: "+cloud.errText(err); }
 });
 
