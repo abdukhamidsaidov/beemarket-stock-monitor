@@ -22,7 +22,8 @@ const cloudOn=()=>!!(BM.cloud&&BM.cloud.enabled);
 const editor=()=>!cloudOn()||document.body.classList.contains("admin");
 
 /* ---------- цвета: категориальная палитра, проверенная на различимость (в т.ч. при дальтонизме), свои шаги для тёмной темы ---------- */
-const dark=()=>{ const t=document.documentElement.getAttribute("data-theme"); return t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches); };
+/* тёмная ли текущая тема — по color-scheme, который задаёт каждая тема (Графит, Полночь — тёмные) */
+const dark=()=>/dark/.test(getComputedStyle(document.documentElement).colorScheme||"");
 const SLOTS={light:["#257de0","#f47230","#00b894","#f2a600","#ee7fac","#008a17","#6a4ce2","#ec4647"],dark:["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac23","#9887ef","#eb6263"]};
 const GRAY={light:"#a3a7ad",dark:"#5f636b"};
 const pal=()=>SLOTS[dark()?"dark":"light"];
