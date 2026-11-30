@@ -41,18 +41,18 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.4.1">
+<link rel="stylesheet" href="assets/css/styles.css?v=1.5.0">
 <!-- тема ставится до отрисовки страницы (без defer), чтобы не было вспышки светлой темы -->
-<script src="assets/js/theme.js?v=1.4.1"></script>
+<script src="assets/js/theme.js?v=1.5.0"></script>
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/config.js?v=1.4.1" defer></script>
-<script src="assets/js/core.js?v=1.4.1" defer></script>
-<script src="assets/js/ui.js?v=1.4.1" defer></script>
-<script src="assets/js/sales.js?v=1.4.1" defer></script>
-<script src="assets/js/cloud.js?v=1.4.1" defer></script>
-<script src="assets/js/app.js?v=1.4.1" defer></script>
+<script src="assets/js/config.js?v=1.5.0" defer></script>
+<script src="assets/js/core.js?v=1.5.0" defer></script>
+<script src="assets/js/ui.js?v=1.5.0" defer></script>
+<script src="assets/js/sales.js?v=1.5.0" defer></script>
+<script src="assets/js/cloud.js?v=1.5.0" defer></script>
+<script src="assets/js/app.js?v=1.5.0" defer></script>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
@@ -113,6 +113,7 @@
     <label>Бренд <select id="fBrand"><option value="">Все</option></select></label>
     <label id="fChanWrap">Склад <select id="fChan"><option value="">Все</option><option value="Online">Онлайн</option><option value="Offline">Офлайн</option></select></label>
     <span class="small muted" id="filterNote"></span>
+    <span class="scopebar" id="scopeBar" hidden></span>
   </div>
 
   <section class="view on" id="v-overview" role="tabpanel" aria-labelledby="t-overview">
@@ -124,7 +125,7 @@
       <div class="card"><h3>Покрытие по матрице vs норматив</h3><p class="note">Месяцев продаж на складе; линия — норматив</p><div class="chartbox"><canvas id="chMatrixCov" role="img" aria-label="Покрытие по матрице"></canvas></div></div>
     </div>
     <div class="grid two mt12">
-      <div class="card"><h3>Динамика: сток и покрытие</h3><p class="note">Каждая загрузка добавляет точку в историю</p><div class="chartbox"><canvas id="chTrend" role="img" aria-label="Динамика стока и покрытия"></canvas></div></div>
+      <div class="card"><h3>Динамика: сток и покрытие</h3><p class="note" id="trendNote">Каждая загрузка добавляет точку в историю</p><div class="chartbox"><canvas id="chTrend" role="img" aria-label="Динамика стока и покрытия"></canvas></div></div>
       <div class="card"><h3>Сток по брендам</h3><p class="note">Нормальный сток и сверх норматива, млн сум</p><div class="chartbox"><canvas id="chBrands" role="img" aria-label="Сток по брендам"></canvas></div></div>
     </div>
   </section>
@@ -133,7 +134,7 @@
     <div class="grid kpis" id="kpiRev"></div>
     <div class="revbar">
       <div class="chips seg" id="revTabs" role="group" aria-label="Разрезы продаж"></div>
-      <button class="btn ghost" id="btnRevXlsx" type="button" title="Все таблицы раздела в одном файле, суммы в сумах">Скачать в Excel</button>
+      <button class="btn ghost" id="btnRevXlsx" type="button" data-cap="export" title="Все таблицы раздела в одном файле, суммы в сумах">Скачать в Excel</button>
     </div>
     <div class="revctl" id="revCtl"></div>
     <p class="small muted" id="revNote"></p>
@@ -191,16 +192,20 @@
 
   <section class="view" id="v-actions" role="tabpanel" aria-labelledby="t-actions">
     <p class="small muted">Топ-25 позиций по каждому решению. Таблицы сортируются по клику на заголовок.</p>
+    <div class="toolbar actbar" id="actBar" hidden><span class="small muted">Показать:</span><div class="chips" id="actChips"></div><span class="small muted" id="actCount"></span></div>
     <h2>1. Неликвид: уценка, промо, возврат поставщику</h2><div class="tablebox" id="actDead"></div>
     <h2>2. Излишек: стоп закупа и перемещение</h2><div class="tablebox" id="actExcess"></div>
     <h2>3. Дефицит и OOS: дозаказ</h2><div class="tablebox" id="actNeed"></div>
     <h2>4. Продано ниже себестоимости</h2><div class="tablebox" id="actLoss"></div>
     <h2>5. Один SKU по разной себестоимости</h2><div class="tablebox" id="actPpv"></div>
+    <div id="actJournalWrap" hidden>
+      <h2>Журнал решений <small>все отметки с датой и автором; последняя по товару — текущая</small></h2><div class="tablebox" id="actJournal"></div>
+    </div>
   </section>
 
   <section class="view" id="v-settings" role="tabpanel" aria-labelledby="t-settings">
-    <p class="privacy" data-mode="cloud" data-role="viewer" id="viewerNote">Данные загружает администратор дашборда. Вы видите последний опубликованный снимок; он обновится сам, когда появятся новые данные.</p>
-    <div data-role="admin">
+    <p class="privacy" data-mode="cloud" data-nocap="upload" id="viewerNote">Данные загружают администратор и аналитики. Вы видите последний опубликованный снимок; он обновится сам, когда появятся новые данные.</p>
+    <div data-cap="upload">
     <h2>Загрузить выгрузки из ERP</h2>
     <p class="privacy" data-mode="local">Файлы обрабатываются прямо в вашем браузере и никуда не отправляются — у сайта нет сервера. В памяти этого браузера сохраняется только сводный снимок по SKU, складам и дням, без телефонов клиентов, IMEI и ссылок на чеки.</p>
     <p class="privacy" data-mode="cloud">Файлы читаются в вашем браузере. В защищённую базу уходит только сводный снимок по SKU, складам и дням — без телефонов клиентов, IMEI и ссылок на чеки. После публикации его сразу увидят все, у кого есть доступ.</p>
@@ -212,12 +217,12 @@
     <div id="uploadMsg" role="status"></div>
     </div>
 
-    <div data-role="admin">
+    <div data-cap="export">
     <h2>Снимок данных</h2>
     <p class="small muted">Снимок — сводные данные в одном .json-файле. Передайте его коллеге по внутренним каналам: он откроет файл здесь и увидит тот же дашборд. Подходит и файл <code>snapshot.json</code> из артефакта Claude.</p>
     <div class="toolbar">
       <button class="btn ghost" id="btnExport" type="button" disabled>Скачать снимок (.json)</button>
-      <input type="file" id="fileSnap" accept=".json,application/json" class="sr-only"><label class="btn ghost" for="fileSnap">Открыть снимок (.json)</label>
+      <span data-cap="upload"><input type="file" id="fileSnap" accept=".json,application/json" class="sr-only"><label class="btn ghost" for="fileSnap">Открыть снимок (.json)</label></span>
       <button class="btn ghost" id="btnDemo" type="button" data-mode="local">Показать демо-данные</button>
       <button class="btn danger" id="btnClear" type="button" data-mode="local">Удалить данные из браузера</button>
     </div>
@@ -229,12 +234,28 @@
     <h2>История загрузок</h2><div class="tablebox" id="histTable"></div>
     <h2>Проверки данных</h2><div class="tablebox" id="qcTable"></div>
 
-    <div data-mode="cloud" data-role="admin">
+    <div data-mode="cloud" data-cap="members">
       <h2>Сотрудники и доступ</h2>
-      <p class="small muted">Создайте аккаунт: почта, роль и временный пароль. Передайте данные для входа лично — при первом входе сотрудник обязательно сменит пароль на свой.</p>
+      <p class="small muted">Создайте аккаунт: почта, роль и временный пароль. Передайте данные для входа лично — при первом входе сотрудник обязательно сменит пароль на свой. Категорийному менеджеру после создания выберите категории и бренды.</p>
+      <details class="roles-help">
+        <summary>Что может каждая роль</summary>
+        <div class="tablebox"><table>
+          <thead><tr><th class="l" scope="col">Возможность</th><th scope="col">Админ</th><th scope="col">Аналитик</th><th scope="col">Менеджер</th><th scope="col">Кат. менеджер</th><th scope="col">Наблюдатель</th></tr></thead>
+          <tbody>
+            <tr><td class="l">Видит категории и филиалы</td><td>все</td><td>все</td><td>все</td><td>только свои категории и бренды</td><td>все</td></tr>
+            <tr><td class="l">Загружает выгрузки ERP</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Меняет параметры, планы, комментарии</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Скачивает Excel и снимок</td><td>✓</td><td>✓</td><td>✓</td><td>по своим</td><td>—</td></tr>
+            <tr><td class="l">Отмечает решения в «Действиях»</td><td>✓</td><td>✓</td><td>—</td><td>по своим</td><td>—</td></tr>
+            <tr><td class="l">Видит историю и планы по компании</td><td>✓</td><td>✓</td><td>✓</td><td>—</td><td>✓</td></tr>
+            <tr><td class="l">Управляет сотрудниками</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          </tbody>
+        </table></div>
+        <p class="small muted">Ограничение категорийного менеджера работает в самой базе: чужие категории не попадают к нему в браузер. Запрет скачивания для Наблюдателя — это скрытая кнопка: всё, что видно на экране, можно переписать вручную.</p>
+      </details>
       <form class="toolbar" id="memberForm" novalidate>
         <input type="email" id="memberEmail" placeholder="почта@beeline.uz" aria-label="Почта сотрудника" autocomplete="off">
-        <select id="memberRole" aria-label="Роль"><option value="viewer">Просмотр</option><option value="admin">Администратор</option></select>
+        <select id="memberRole" aria-label="Роль"><option value="viewer">Наблюдатель</option><option value="manager">Менеджер</option><option value="catman">Категорийный менеджер</option><option value="analyst">Аналитик</option><option value="admin">Администратор</option></select>
         <input type="text" id="memberPass" placeholder="Временный пароль" aria-label="Временный пароль" autocomplete="off" spellcheck="false">
         <button class="btn ghost" type="button" id="btnGenPass">Сгенерировать</button>
         <button class="btn" type="submit" id="btnCreateUser">Создать аккаунт</button>
@@ -255,9 +276,12 @@
   </section>
 </main>
 
+<dialog class="dlg" id="scopeDlg" aria-labelledby="scopeTitle"></dialog>
+<dialog class="dlg" id="actDlg" aria-label="Решение по товару"></dialog>
+
 <footer class="foot"><div class="wrap">
   <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.4.1</span>
+  <span>v1.5.0</span>
 </div></footer>
 </body>
 </html>
