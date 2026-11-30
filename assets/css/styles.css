@@ -171,8 +171,11 @@ footer.foot .wrap{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space
 /* ---------- режимы: локальный / общая база (cloud) и роли ---------- */
 body:not(.cloud) [data-mode="cloud"]{display:none!important}
 body.cloud [data-mode="local"]{display:none!important}
-body.cloud:not(.admin) [data-role="admin"]{display:none!important}
-body:not(.cloud) [data-role="viewer"], body.admin [data-role="viewer"]{display:none!important}
+/* права роли (cloud.js ставит на body классы cap-…): прячем то, что роли недоступно; сами запреты — в базе */
+body.cloud:not(.cap-upload) [data-cap="upload"],
+body.cloud:not(.cap-export) [data-cap="export"],
+body.cloud:not(.cap-members) [data-cap="members"]{display:none!important}
+body:not(.cloud) [data-nocap], body.cloud.cap-upload [data-nocap="upload"]{display:none!important}
 body.anon nav.tabs, body.anon #filters, body.anon .view, body.anon .stamp{display:none!important}
 body.booting .view{visibility:hidden}
 
@@ -317,3 +320,51 @@ table.plan td,table.plan th{padding:5px 8px}
   .themebtn{width:30px;height:30px}
 }
 @media print{ .themepick{display:none} }
+
+/* ---------- роли: область категорийного менеджера, справка по ролям ---------- */
+.scopebar{flex-basis:100%;font-size:12.5px;font-weight:500;color:var(--ink);background:var(--accent-soft);border-radius:8px;padding:5px 10px}
+.roles-help{margin:4px 0 12px;font-size:13px}
+.roles-help summary{cursor:pointer;font-weight:600;color:var(--info);padding:4px 0}
+.roles-help table td,.roles-help table th{text-align:center}
+.roles-help table td.l,.roles-help table th.l{text-align:left}
+.roles-help .tablebox{margin:8px 0}
+
+/* ---------- окна (dialog): доступ сотрудника, решение по товару ---------- */
+dialog.dlg{border:1px solid var(--line);border-radius:14px;padding:0;background:var(--panel);color:var(--ink);width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 32px);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog.dlg::backdrop{background:rgba(10,14,22,.45)}
+#actDlg{width:min(560px,calc(100vw - 24px))}
+.dlg-box{display:flex;flex-direction:column;gap:10px;padding:18px 20px;max-height:calc(100dvh - 34px);overflow:auto}
+.dlg-box h3{margin:0;font-size:17px;font-weight:700}
+.dlg-box p{margin:0}
+.dlg-box .toolbar{margin:4px 0 0}
+.dlg-box textarea{font:14px var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;width:100%;box-sizing:border-box}
+.dlg-sku{display:flex;flex-direction:column;gap:2px}
+.dlg-sku b{font-size:15px}
+.scope-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.scope-col{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0;min-width:0;display:flex;flex-direction:column;gap:6px}
+.scope-col legend{font-weight:600;font-size:13px;padding:0 4px}
+.scope-col input[type=search]{font:13px var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.checklist{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:1px}
+.checklist label{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 4px;border-radius:6px;cursor:pointer}
+.checklist label:hover{background:var(--soft)}
+.checklist label[hidden]{display:none}
+.checklist input{accent-color:var(--ink);width:15px;height:15px;flex:none}
+.scope-sum{font-size:13px;font-weight:500;background:var(--soft);border-radius:8px;padding:8px 10px}
+.scope-sum.warn{background:var(--warn-soft);color:var(--warn)}
+
+/* ---------- отметки решений ---------- */
+.dec{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--soft);color:var(--ink);white-space:nowrap}
+.dec.ok{background:var(--ok-soft);color:var(--ok)} .dec.warn{background:var(--warn-soft);color:var(--warn)}
+.dec.bad{background:var(--bad-soft);color:var(--bad)} .dec.info{background:var(--info-soft);color:var(--info)}
+.dec.muted{color:var(--muted)}
+.dec-meta{font-size:11.5px;color:var(--muted)}
+.dec-pick{display:flex;flex-wrap:wrap;gap:6px}
+.dec-opt{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;background:var(--panel)}
+.dec-opt input{margin:0;accent-color:var(--ink)}
+.dec-opt:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dec-opt.clear{border-style:dashed;color:var(--muted)}
+.actbar{align-items:center;gap:8px;margin:6px 0 4px}
+@media (max-width:640px){
+  .scope-cols{grid-template-columns:1fr}
+  .checklist{max-height:180px}
+}
