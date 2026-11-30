@@ -109,6 +109,7 @@ function renderOverview(){
   chart("chBrands",{type:"bar",data:{labels:kbs.map(x=>x.b),datasets:[{label:"В пределах норматива",data:kbs.map(x=>mln(x.norm)),backgroundColor:p.ink,borderRadius:3},{label:"Сверх норматива",data:kbs.map(x=>mln(x.ex)),backgroundColor:p.warn,borderRadius:3}]},options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:mlnTick}}}});
   // trend
   const h=S.history.slice().sort((a,b)=>a.date<b.date?-1:1);
+  const tn=$("trendNote"); if(tn) tn.textContent=window.BM.can("company")?"Каждая загрузка добавляет точку в историю":"История по всей компании для вашей роли недоступна";
   chart("chTrend",{type:"bar",data:{labels:h.map(x=>x.label||fmtD(x.date)),datasets:[{type:"bar",label:"Сток, млн",data:h.map(x=>mln(x.st)),backgroundColor:p.soft,borderColor:p.muted,borderWidth:1,yAxisID:"y",borderRadius:3},{type:"line",label:"Покрытие, мес",data:h.map(x=>x.cov!=null?+x.cov.toFixed(2):null),borderColor:p.accent,backgroundColor:p.accent,yAxisID:"y1",tension:.25,pointRadius:4}]},options:{scales:{y:{ticks:mlnTick,beginAtZero:true},y1:{position:"right",beginAtZero:true,grid:{display:false}}}}});
 }
 
@@ -223,13 +224,79 @@ function renderSales(){
   table("tPay",sc("Способ оплаты"),M.byPay,{foot:ft(M.byPay)}); table("tPtype",sc("Тип поставщика"),M.byPt,{foot:ft(M.byPt)});
 }
 
+/* ================= действия: рекомендации + отметки решений (общая база, bm_actions) ================= */
+const DEC={markdown:"Уценили",promo:"Промо / бандл",move:"Переместили",return:"Возврат поставщику",stop:"Стоп закупа",order:"Заказали",keep:"Оставляем как есть"};
+const DEC_CLS={markdown:"warn",promo:"info",move:"info",return:"warn",stop:"bad",order:"ok",keep:"muted"};
+const fmtDT=t=>{ const d=new Date(t); return isNaN(d)?"—":d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); };
+let actView="all";
+const actsOn=()=>{ const c=window.BM.cloud; return !!(c&&c.enabled&&c.actionsOn!==false); };
+/* S.actions — журнал от новых к старым: первая запись по SKU и есть текущее решение («снять отметку» — его отмена) */
+function lastActs(){ const m=new Map(); (S.actions||[]).forEach(a=>{ if(!m.has(a.sku)) m.set(a.sku,a); }); m.forEach((v,k)=>{ if(v.decision==="clear") m.delete(k); }); return m; }
+function decChip(x){ const c=el("span",{class:"dec "+(DEC_CLS[x.decision]||""),text:DEC[x.decision]||x.decision}); c.title=fmtDT(x.created_at)+" · "+x.created_by+(x.comment?"\n"+x.comment:""); return c; }
+function markCol(last,rec,def){
+  return {key:"mark",label:"Отметка",l:1,get:a=>{ const x=last.get(a.k); return x?DEC[x.decision]:null; },render:(td,v,a)=>{
+    const x=last.get(a.k);
+    if(x){ td.append(decChip(x),el("span",{class:"dec-meta",text:" "+fmtD(String(x.created_at).slice(0,10)).slice(0,5)})); }
+    if(window.BM.can("act")){ const b=el("button",{type:"button",class:"linkbtn",text:x?"Изменить":"Отметить"}); b.onclick=()=>openAct(a,typeof rec==="function"?rec(a):rec,x,def); if(x) td.append(" "); td.append(b); }
+    else if(!x) td.textContent="—";
+  }};
+}
+function openAct(a,rec,cur,def){
+  const dlg=$("actDlg"); if(!dlg||!dlg.showModal) return;
+  dlg.textContent="";
+  const f=el("form",{class:"dlg-box",method:"dialog"});
+  f.append(el("h3",{text:"Решение по товару"}));
+  const head=el("p",{class:"dlg-sku"}); head.append(el("b",{text:a.n}),el("span",{class:"small muted",text:[a.kb,a.c,a.k.startsWith("N:")?"":"ESS "+a.k].filter(Boolean).join(" · ")})); f.append(head);
+  if(rec) f.append(el("p",{class:"small muted",text:"Рекомендация: "+rec}));
+  if(cur) f.append(el("p",{class:"small",text:"Сейчас: "+DEC[cur.decision]+" · "+fmtDT(cur.created_at)+" · "+cur.created_by+(cur.comment?" — «"+cur.comment+"»":"")}));
+  const pick=el("div",{class:"dec-pick",role:"radiogroup","aria-label":"Решение"}); let chosen=cur?cur.decision:(def||"");
+  const opts=Object.keys(DEC).concat(cur?["clear"]:[]);
+  opts.forEach(k=>{ const lab=el("label",{class:"dec-opt"+(k==="clear"?" clear":"")}); const r=el("input",{type:"radio",name:"dec",value:k}); r.checked=k===chosen; r.onchange=()=>{ chosen=k; };
+    lab.append(r,el("span",{text:k==="clear"?"Снять отметку":DEC[k]})); pick.append(lab); });
+  const com=el("textarea",{maxlength:"300",rows:"2",placeholder:"Например: −15% до конца месяца, согласовано с коммерцией"}); 
+  const lab=el("label",{class:"field"}); lab.append("Комментарий (необязательно)",com);
+  const msg=el("div",{role:"status"});
+  const bar=el("div",{class:"toolbar"}); const save=el("button",{type:"submit",class:"btn",text:"Сохранить"}); const cancel=el("button",{type:"button",class:"btn ghost",text:"Отмена"});
+  cancel.onclick=()=>dlg.close(); bar.append(save,cancel,el("span",{class:"small muted",text:"Отметку увидят все, у кого есть доступ к этому товару"}));
+  f.append(pick,lab,msg,bar);
+  f.addEventListener("submit",async e=>{
+    e.preventDefault();
+    if(!chosen){ msg.textContent=""; msg.append(el("div",{class:"msg err",text:"Выберите решение"})); return; }
+    save.disabled=true; save.textContent="Сохраняю…";
+    try{ await window.BM.cloud.addAction(a.k,chosen,com.value.trim()); await window.BM.cloud.reloadActions(); dlg.close(); renderActions(); }
+    catch(err){ msg.textContent=""; msg.append(el("div",{class:"msg err",text:"Не сохранилось: "+window.BM.cloud.errText(err)})); }
+    finally{ save.disabled=false; save.textContent="Сохранить"; }
+  });
+  dlg.append(f); dlg.showModal(); setTimeout(()=>{ const r=f.querySelector("input:checked")||f.querySelector("input"); if(r) r.focus(); },30);
+}
 function renderActions(){
-  const L=M.L;
-  table("actDead",[C.name,C.brand,C.m,C.q,C.st,C.carry,{key:"act",label:"Решение",l:1,get:a=>a.m==="Active"||a.m==="NEW"?"Промо/бандл, перемещение в онлайн":"Уценка, возврат поставщику"}],L.filter(a=>a.status==="Dead stock"),{sort:"st",limit:25,empty:"Неликвида нет"});
-  table("actExcess",[C.name,C.brand,C.m,C.cov,C.tgt,C.st,C.ex,C.carry],L.filter(a=>a.status==="Излишек"),{sort:"excess",limit:25,empty:"Излишков нет"});
-  table("actNeed",[C.name,C.brand,C.m,C.status,C.abc,C.sq,C.q,C.cov,C.need],L.filter(a=>(a.status==="Дефицит"||a.status==="OOS")&&!(a.m==="EOL_Clearance"||a.m==="OLD")),{sort:"need",limit:25,empty:"Дефицитных позиций нет"});
-  table("actLoss",[C.name,C.brand,C.m,C.sq,C.rev,C.cogs,C.mar,C.marP],L.filter(a=>a.rev>0&&a.mar<0),{sort:"mar",dir:1,limit:25,empty:"Продаж ниже себестоимости нет"});
-  table("actPpv",[C.name,C.brand,C.q,C.ucMin,C.ucMax,C.spread,C.ppv],L.filter(a=>a.spread>0.05),{sort:"ppv",limit:25,empty:"Разброса себестоимости нет"});
+  const L=M.L, on=actsOn(), last=on?lastActs():new Map();
+  /* журнал: свежий при открытии вкладки, а при перерисовках (фильтры, сортировка) — не чаще раза в минуту */
+  if(on&&Date.now()-(S.actionsAt||0)>60000){ S.actionsAt=Date.now(); window.BM.cloud.reloadActions().then(()=>{ if(S.tab==="actions") renderActions(); }).catch(()=>{}); }
+  const bar=$("actBar"); if(bar){ bar.hidden=!on;
+    if(on){ const n=L.filter(a=>last.has(a.k)).length;
+      chipRow("actChips",[["all","Все"],["todo","Без отметки"],["done","С отметкой"]],()=>actView,v=>{actView=v;},renderActions);
+      $("actCount").textContent=n?"Отмечено товаров: "+n.toLocaleString("ru-RU"):"Отметок пока нет"+(window.BM.can("act")?" — нажмите «Отметить» в строке товара":""); } }
+  const vis=a=>!on||actView==="all"||(actView==="done")===last.has(a.k);
+  const mk=(rec,def)=>on?[markCol(last,rec,def)]:[];
+  const deadRec=a=>a.m==="Active"||a.m==="NEW"?"Промо/бандл, перемещение в онлайн":"Уценка, возврат поставщику";
+  table("actDead",[C.name,C.brand,C.m,C.q,C.st,C.carry,{key:"act",label:"Рекомендация",l:1,get:deadRec},...mk(deadRec,"markdown")],L.filter(a=>a.status==="Dead stock"&&vis(a)),{sort:"st",limit:25,empty:"Неликвида нет"});
+  table("actExcess",[C.name,C.brand,C.m,C.cov,C.tgt,C.st,C.ex,C.carry,...mk("Стоп закупа, перемещение в филиалы с дефицитом","stop")],L.filter(a=>a.status==="Излишек"&&vis(a)),{sort:"excess",limit:25,empty:"Излишков нет"});
+  table("actNeed",[C.name,C.brand,C.m,C.status,C.abc,C.sq,C.q,C.cov,C.need,...mk("Дозаказ до норматива","order")],L.filter(a=>(a.status==="Дефицит"||a.status==="OOS")&&!(a.m==="EOL_Clearance"||a.m==="OLD")&&vis(a)),{sort:"need",limit:25,empty:"Дефицитных позиций нет"});
+  table("actLoss",[C.name,C.brand,C.m,C.sq,C.rev,C.cogs,C.mar,C.marP,...mk("Проверить цену продажи и себестоимость","keep")],L.filter(a=>a.rev>0&&a.mar<0&&vis(a)),{sort:"mar",dir:1,limit:25,empty:"Продаж ниже себестоимости нет"});
+  table("actPpv",[C.name,C.brand,C.q,C.ucMin,C.ucMax,C.spread,C.ppv,...mk("Проверить закупочные цены у поставщиков","keep")],L.filter(a=>a.spread>0.05&&vis(a)),{sort:"ppv",limit:25,empty:"Разброса себестоимости нет"});
+  const jw=$("actJournalWrap"); if(jw) jw.hidden=!on;
+  if(on&&jw){ // jw нет — закэширована старая страница
+    const admin=window.BM.can("members");
+    table("actJournal",[{key:"id",label:"Когда",l:1,get:x=>x.id,render:(td,v,x)=>{ td.textContent=fmtDT(x.created_at); }},{key:"sku_name",label:"Товар",l:1,cls:"name"},{key:"brand",label:"Бренд",l:1},{key:"cat",label:"Категория",l:1},
+      {key:"decision",label:"Решение",l:1,get:x=>x.decision==="clear"?"Снята":DEC[x.decision],render:(td,v,x)=>{ if(x.decision==="clear") td.append(el("span",{class:"dec muted",text:"Отметка снята"})); else td.append(decChip(x)); }},
+      {key:"comment",label:"Комментарий",l:1},{key:"created_by",label:"Кто",l:1},
+      ...(admin?[{key:"del",label:"",l:1,render:(td,v,x)=>{ const b=el("button",{type:"button",class:"linkbtn bad",text:"Удалить"});
+        b.onclick=async()=>{ if(!window.confirm("Удалить запись журнала «"+(DEC[x.decision]||"Отметка снята")+"» по «"+x.sku_name+"»? Это нельзя отменить.")) return;
+          try{ await window.BM.cloud.delAction(x.id); await window.BM.cloud.reloadActions(); renderActions(); }catch(e){ window.alert("Не удалось удалить: "+window.BM.cloud.errText(e)); } };
+        td.append(b); }}]:[])],
+      S.actions||[],{sort:"id",dir:-1,limit:300,empty:"Журнал пуст — здесь появятся все отметки с датой и автором"});
+  }
 }
 
 /* ================= settings ================= */
@@ -262,7 +329,8 @@ function readParams(){
 }
 function renderHistory(){
   const h=S.history.slice().sort((a,b)=>a.date<b.date?1:-1);
-  table("histTable",[{key:"date",label:"Сток на",l:1,f:fmtD},{key:"label",label:"Период продаж",l:1},{key:"st",label:"Сток, млн",n:1,f:fmtM},{key:"cogs",label:"COGS за период, млн",n:1,f:fmtM},{key:"days",label:"Дней",n:1,f:fmtI},{key:"cov",label:"Покрытие, мес",n:1,f:fmt1},{key:"dead",label:"Dead, млн",n:1,f:fmtM},{key:"marP",label:"Маржа, %",n:1,f:fmtP},{key:"src",label:"Источник",l:1}],h,{empty:"История появится после первой загрузки"});
+  if(!window.BM.can("company")){ table("histTable",[{key:"x",label:"",l:1}],[],{empty:"История загрузок по всей компании для вашей роли недоступна"}); }
+  else table("histTable",[{key:"date",label:"Сток на",l:1,f:fmtD},{key:"label",label:"Период продаж",l:1},{key:"st",label:"Сток, млн",n:1,f:fmtM},{key:"cogs",label:"COGS за период, млн",n:1,f:fmtM},{key:"days",label:"Дней",n:1,f:fmtI},{key:"cov",label:"Покрытие, мес",n:1,f:fmt1},{key:"dead",label:"Dead, млн",n:1,f:fmtM},{key:"marP",label:"Маржа, %",n:1,f:fmtP},{key:"src",label:"Источник",l:1}],h,{empty:"История появится после первой загрузки"});
   table("qcTable",[{key:0,label:"Проверка",l:1},{key:1,label:"Значение",n:1,f:v=>typeof v==="number"?fmtI(v):v},{key:2,label:"",l:1,render:(td,v)=>{ if(v) td.append(el("span",{class:"pill "+(v==="ok"?"s-Норма":"s-Излишек"),text:v==="ok"?"ОК":"Проверить"})); }}],M?M.QC:[],{empty:"Проверки появятся после загрузки данных"});
 }
 
@@ -301,6 +369,7 @@ function selectTab(v,opts={}){
   $("filters").hidden=v==="settings";
   const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"; filterNote();
   if(v==="settings") window.BM.parse.loadXLSX().catch(()=>{}); // подгружаем модуль Excel заранее, пока пользователь выбирает файлы
+  if(v==="actions") S.actionsAt=0; // при каждом открытии «Действий» подтягиваем свежие отметки коллег
   renderView(v);
   try{ localStorage.setItem("bm-tab",v); }catch(_){}
 }

@@ -25,8 +25,11 @@ const IDB=(()=>{
 function emptyState(){
   $("stamp").textContent="Данных пока нет";
   ["revBody","kpiRev"].forEach(id=>{ const e=$(id); if(e) e.textContent=""; });
-  const viewer=CL()&&!document.body.classList.contains("admin");
-  const text= viewer ? "Администратор ещё не опубликовал данные. Страница обновится сама, когда они появятся."
+  const viewer=CL()&&!BM.can("upload");
+  const sc=S.scope, noScope=sc&&!(sc.cats||[]).length&&!(sc.brands||[]).length;
+  const text= S.scopeEmpty ? (noScope ? "Вам пока не назначены категории или бренды. Попросите администратора открыть доступ — после этого обновите страницу."
+      : "В последнем снимке нет товаров из ваших категорий и брендов. Если это ошибка — напишите администратору.")
+    : viewer ? "Данные ещё не опубликованы. Страница обновится сама, когда администратор или аналитик их загрузит."
     : CL() ? "Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP. После публикации дашборд увидят все, у кого есть доступ."
     : "Загрузите «Отчёт об остатках на складах» и «Отчёт по продажам» из ERP — дашборд посчитается прямо в браузере. Или откройте демо с вымышленными данными, чтобы посмотреть, как всё устроено.";
   document.querySelectorAll(".view:not(#v-settings)").forEach(v=>{
@@ -75,7 +78,7 @@ async function commitData(data,hist,note,newEntries){
 /* ================= upload flow ================= */
 const drops={stock:["dropStock","fileStock","fnStock"],sales:["dropSales","fileSales","fnSales"]};
 async function takeFile(file){
-  if(CL()&&!document.body.classList.contains("admin")) return;
+  if(CL()&&!BM.can("upload")) return;
   if(/\.json$/i.test(file.name)) return importSnapshot(file);
   try{
     msg("Читаю «"+file.name+"»…","info");
@@ -148,7 +151,7 @@ async function importSnapshot(file){
 }
 $("fileSnap").addEventListener("change",e=>{ const f=e.target.files[0]; if(f) importSnapshot(f); e.target.value=""; });
 $("btnExport").addEventListener("click",()=>{
-  if(!S.data) return;
+  if(!S.data||!BM.can("export")) return;
   const body=JSON.stringify({format:"beemarket-stock-snapshot",version:1,exportedAt:new Date().toISOString(),demo:S.demo||undefined,data:S.data,history:S.demo?[]:S.history});
   const url=URL.createObjectURL(new Blob([body],{type:"application/json"}));
   const a=el("a",{href:url,download:"beemarket-snapshot-"+(S.data.meta.stockDate||todayISO())+(S.demo?"-demo":"")+".json"});
@@ -164,13 +167,12 @@ $("btnClear").addEventListener("click",async()=>{
 
 /* ================= parameters ================= */
 function paramsButtons(){
-  const admin=document.body.classList.contains("admin");
-  $("btnSaveParams").textContent = !CL() ? "Сохранить параметры" : admin ? "Сохранить для всех" : "Применить (только у меня)";
+  $("btnSaveParams").textContent = !CL() ? "Сохранить параметры" : BM.can("params") ? "Сохранить для всех" : "Применить (только у меня)";
 }
 $("btnSaveParams").addEventListener("click",async()=>{
   const p=UI.readParams(); S.params=p; UI.fillFilters(); UI.renderAll();
   if(CL()){
-    if(!document.body.classList.contains("admin")){ $("paramsNote").textContent="Применено только у вас до перезагрузки страницы"; return; }
+    if(!BM.can("params")){ $("paramsNote").textContent="Применено только у вас до перезагрузки страницы"; return; }
     try{ await BM.cloud.saveParams(p); $("paramsNote").textContent="Сохранено для всех"; }
     catch(e){ $("paramsNote").textContent="Не сохранилось: "+BM.cloud.errText(e); }
     return;
@@ -181,7 +183,7 @@ $("btnResetParams").addEventListener("click",()=>{
   /* планы и комментарии раздела «Продажи» — не параметры расчёта, их не сбрасываем */
   S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),{salesPlans:S.params.salesPlans||{},salesNotes:S.params.salesNotes||{}});
   if(!CL()) LS.set("bm-params",S.params); UI.renderParams(); UI.fillFilters(); UI.renderAll();
-  $("paramsNote").textContent= CL()&&document.body.classList.contains("admin") ? "Стандартные значения подставлены — нажмите «Сохранить для всех», чтобы применить их для всех" : "Стандартные параметры восстановлены";
+  $("paramsNote").textContent= CL()&&BM.can("params") ? "Стандартные значения подставлены — нажмите «Сохранить для всех», чтобы применить их для всех" : "Стандартные параметры восстановлены";
 });
 
 /* ================= demo: вымышленные данные, ничего не сохраняется (только локальный режим) ================= */

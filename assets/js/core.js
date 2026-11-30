@@ -18,7 +18,22 @@ const DEF = {
 };
 const MATRIX = ["NEW","Active","EOL_Active","EOL_Clearance","OLD","Без матрицы"];
 const STATUS = ["Норма","Излишек","Дефицит","OOS","NEW без продаж","Dead stock"];
-const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:false, filt:{cat:"",brand:"",chan:""}, pending:{stock:null,sales:null}, tab:"overview" };
+const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:false, filt:{cat:"",brand:"",chan:""}, pending:{stock:null,sales:null}, tab:"overview", actions:[], actionsAt:0 };
+
+/* ================= роли и права (общая база) =================
+   Права проверяет база (RLS, supabase/setup.sql) — здесь только то, что показывать в интерфейсе.
+   upload — загрузка выгрузок ERP и снимков; params — параметры, планы, комментарии к неделям;
+   export — скачивание Excel и снимка; act — отметки решений во «Действиях»; members — сотрудники;
+   company — итоги по всей компании (история загрузок, планы) */
+const ROLES = {
+  admin:  {name:"Администратор",         short:"админ",         caps:["upload","params","export","act","members","company"]},
+  analyst:{name:"Аналитик",              short:"аналитик",      caps:["upload","params","export","act","company"]},
+  manager:{name:"Менеджер",              short:"менеджер",      caps:["export","company"]},
+  catman: {name:"Категорийный менеджер", short:"кат. менеджер", caps:["export","act"]},
+  viewer: {name:"Наблюдатель",           short:"наблюдатель",   caps:["company"]}
+};
+/* локальный режим (без базы): можно всё, кроме сотрудников и отметок решений — им нужна общая база */
+const can = cap => { const c=window.BM&&window.BM.cloud; if(!c||!c.enabled) return cap!=="members"&&cap!=="act"; const r=ROLES[c.role]; return !!(r&&r.caps.includes(cap)); };
 
 /* ================= helpers ================= */
 const $ = id => document.getElementById(id);
@@ -266,7 +281,7 @@ function compute(){
   return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,QC,m30};
 }
 
-window.BM = { S, DEF, MATRIX, STATUS,
+window.BM = { S, DEF, MATRIX, STATUS, ROLES, can,
   H:{fmtM,fmtI,fmtP,fmt1,fmtD,el,$,sum,css,MATRIX,STATUS,payGroup,statusClass,todayISO,toNum,str},
   parse:{readSheet,detect,buildCompact,validSnapshot,loadXLSX},
   compute };

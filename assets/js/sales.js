@@ -19,7 +19,7 @@ const CASH=new Set(["наличными","картой","корпоративн�
 const lc=s=>String(s==null?"":s).trim().toLowerCase();
 const iso=t=>new Date(t).toISOString().slice(0,10);
 const cloudOn=()=>!!(BM.cloud&&BM.cloud.enabled);
-const editor=()=>!cloudOn()||document.body.classList.contains("admin");
+const editor=()=>BM.can("params"); // в общей базе — администратор и аналитик; локально — всегда
 
 /* ---------- цвета: категориальная палитра, проверенная на различимость (в т.ч. при дальтонизме), свои шаги для тёмной темы ---------- */
 /* тёмная ли текущая тема — по color-scheme, который задаёт каждая тема (Графит, Полночь — тёмные) */
@@ -158,7 +158,7 @@ const tbox=id=>el("div",{class:"tablebox",id});
 async function persist(noteEl){
   const say=t=>{ if(noteEl) noteEl.textContent=t; };
   if(cloudOn()){
-    if(!document.body.classList.contains("admin")){ say("Сохранять может только администратор"); return false; }
+    if(!BM.can("params")){ say("Сохранять могут администратор и аналитик"); return false; }
     try{ await BM.cloud.saveParams(S.params); say("Сохранено для всех · "+new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})); return true; }
     catch(e){ say("Не сохранилось: "+BM.cloud.errText(e)); return false; }
   }
@@ -444,6 +444,7 @@ function vPivot(host){
 
 /* ================= выгрузка в Excel: все таблицы раздела, суммы в сумах ================= */
 async function exportXlsx(btn){
+  if(!BM.can("export")) return;
   if(!S.data) return; const B=base(); if(!B.rows.length) return;
   btn.disabled=true; const old=btn.textContent; btn.textContent="Готовлю файл…";
   try{
