@@ -2,25 +2,50 @@
    Layout: sticky top bar with tabs → filter row → view panels; ink-on-paper warehouse ledger, one amber accent for "attention" */
 
 /* ---------- tokens ---------- */
+/* Темы: «Светлая» по умолчанию; без выбора — как в системе (светлая или «Графит»).
+   Выбор хранится в localStorage (assets/js/theme.js) и ставится атрибутом <html data-theme="…">.
+   Контраст текста проверен по WCAG: основной ≥ 7:1, второстепенный и цветной ≥ 4,5:1. */
 :root{
-  color-scheme:light;
   --bg:#f6f5f1; --panel:#ffffff; --ink:#17181b; --muted:#666a72; --line:#e3e1da; --soft:#efeee8;
-  --accent:#f2b705; --accent-ink:#1b1600; --accent-soft:#fff3c4;
-  --ok:#1f8a4c; --warn:#c96a00; --bad:#c62f2f; --info:#2f5fb8; --violet:#6b4fb3;
-  --ok-soft:#e3f3e9; --warn-soft:#fdebd6; --bad-soft:#fae1e1; --info-soft:#e2eafa;
+  --accent:#f2b705; --accent-ink:#1b1600; --accent-soft:#fff3c4; --ok:#18763f; --warn:#a45200; --bad:#b92a2a;
+  --info:#2f5fb8; --violet:#6b4fb3; --ok-soft:#e3f3e9; --warn-soft:#fdebd6; --bad-soft:#fae1e1; --info-soft:#e2eafa;
+  color-scheme:light;
   --f-display:"Unbounded","Onest",system-ui,sans-serif; --f-body:"Onest",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --f-num:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
   --r:10px;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+@media (prefers-color-scheme: dark){:root:not([data-theme]){
   --bg:#111214; --panel:#1a1b1f; --ink:#ecebe6; --muted:#9a9ea6; --line:#2c2e33; --soft:#222429;
-  --accent:#f5c22e; --accent-ink:#1b1600; --accent-soft:#3a3010;
-  --ok:#4cc27e; --warn:#f0a040; --bad:#f06a6a; --info:#79a2f2; --violet:#a58ef0;
-  --ok-soft:#163222; --warn-soft:#3a2810; --bad-soft:#3d1c1c; --info-soft:#1b2640; color-scheme:dark}}
+  --accent:#f5c22e; --accent-ink:#1b1600; --accent-soft:#3a3010; --ok:#4cc27e; --warn:#f0a040; --bad:#f06a6a;
+  --info:#79a2f2; --violet:#a58ef0; --ok-soft:#163222; --warn-soft:#3a2810; --bad-soft:#3d1c1c; --info-soft:#1b2640;
+  color-scheme:dark;
+}}
 :root[data-theme="dark"]{
   --bg:#111214; --panel:#1a1b1f; --ink:#ecebe6; --muted:#9a9ea6; --line:#2c2e33; --soft:#222429;
-  --accent:#f5c22e; --accent-ink:#1b1600; --accent-soft:#3a3010;
-  --ok:#4cc27e; --warn:#f0a040; --bad:#f06a6a; --info:#79a2f2; --violet:#a58ef0;
-  --ok-soft:#163222; --warn-soft:#3a2810; --bad-soft:#3d1c1c; --info-soft:#1b2640; color-scheme:dark}
+  --accent:#f5c22e; --accent-ink:#1b1600; --accent-soft:#3a3010; --ok:#4cc27e; --warn:#f0a040; --bad:#f06a6a;
+  --info:#79a2f2; --violet:#a58ef0; --ok-soft:#163222; --warn-soft:#3a2810; --bad-soft:#3d1c1c; --info-soft:#1b2640;
+  color-scheme:dark;
+}
+/* Облако — холодная светлая: сине-серый фон, белые карточки, синий акцент */
+:root[data-theme="cloud"]{
+  --bg:#edf1f7; --panel:#ffffff; --ink:#0f1b2d; --muted:#566273; --line:#d9e1ec; --soft:#e6ecf4;
+  --accent:#4458d6; --accent-ink:#ffffff; --accent-soft:#e2e6fb; --ok:#137a46; --warn:#9c4f00; --bad:#c02a2a;
+  --info:#1d5cbf; --violet:#6a4cc9; --ok-soft:#e0f2e8; --warn-soft:#fcead6; --bad-soft:#fbe2e2; --info-soft:#e1ebfb;
+  color-scheme:light;
+}
+/* Полночь — тёмно-синяя: глубокий navy, бирюзовый акцент */
+:root[data-theme="midnight"]{
+  --bg:#0b1220; --panel:#131c2f; --ink:#e6ecf6; --muted:#95a3ba; --line:#24324c; --soft:#1a2540;
+  --accent:#3ccbd9; --accent-ink:#04191c; --accent-soft:#0e3440; --ok:#4fca8d; --warn:#f2a94e; --bad:#f47b80;
+  --info:#82b2ff; --violet:#b09bff; --ok-soft:#123222; --warn-soft:#372a12; --bad-soft:#3c1d26; --info-soft:#182c4d;
+  color-scheme:dark;
+}
+/* Пчела — тёплая светлая: жёлтая шапка, чёрный текст */
+:root[data-theme="bee"]{
+  --bg:#fbf7ea; --panel:#ffffff; --ink:#1a1a1a; --muted:#5f584a; --line:#ebe3cb; --soft:#f5efdb;
+  --accent:#f6c800; --accent-ink:#1a1a1a; --accent-soft:#fff1ad; --ok:#1b7a42; --warn:#9c5000; --bad:#bf2b2b;
+  --info:#2455ad; --violet:#6545ab; --ok-soft:#e2f2e7; --warn-soft:#fbe9d3; --bad-soft:#f9e0df; --info-soft:#e0e9f8;
+  color-scheme:light;
+}
 
 /* ---------- base ---------- */
 *,*::before,*::after{box-sizing:border-box}
@@ -259,3 +284,34 @@ table.plan td,table.plan th{padding:5px 8px}
   table.plan input,td.note-cell input{font-size:16px}
 }
 @media print{ .revctl,#revTabs,#btnRevXlsx{display:none} }
+/* ---------- переключатель темы ---------- */
+.themepick{position:relative;flex:none}
+.who[hidden]+.themepick{margin-left:auto}
+.themebtn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
+.themebtn:hover{border-color:var(--ink)}
+.themebtn svg{width:18px;height:18px}
+.thememenu{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:300px;max-width:calc(100vw - 24px);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}
+.thememenu .tm-title{font-size:12px;color:var(--muted);padding:6px 10px 4px}
+.tm-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;color:var(--ink);font:13px var(--f-body)}
+.tm-item:hover,.tm-item:focus-visible{background:var(--soft)}
+.tm-item b{display:block;font-weight:600}
+.tm-item small{display:block;color:var(--muted);font-size:12px}
+.tm-item .tm-check{margin-left:auto;width:16px;font-weight:700;color:var(--ink);visibility:hidden}
+.tm-item[aria-checked="true"] .tm-check{visibility:visible}
+.tm-sw{flex:none;width:44px;height:30px;border-radius:7px;border:1px solid rgba(127,127,127,.35);overflow:hidden;display:grid;grid-template-columns:1fr 1fr;position:relative}
+.tm-sw i{display:block}
+.tm-sw i.acc{position:absolute;left:8px;bottom:6px;width:16px;height:5px;border-radius:3px}
+.tm-sw i.txt{position:absolute;left:8px;top:7px;width:24px;height:4px;border-radius:2px;opacity:.9}
+/* «Пчела»: жёлтая шапка */
+:root[data-theme="bee"] header.top{background:#ffd200;border-bottom-color:#e2b900}
+:root[data-theme="bee"] header.top .stamp,:root[data-theme="bee"] header.top .who,:root[data-theme="bee"] nav.tabs button{color:#3f3700}
+:root[data-theme="bee"] nav.tabs button:hover{background:rgba(0,0,0,.08);color:#1a1a1a}
+:root[data-theme="bee"] nav.tabs button[aria-selected="true"]{background:#1a1a1a;color:#ffd200}
+:root[data-theme="bee"] .brand .dot{background:#1a1a1a}
+:root[data-theme="bee"] header.top .linkbtn{color:#1a1a1a}
+:root[data-theme="bee"] .themebtn{background:#fff3b0;border-color:#c9a800}
+@media (max-width:640px){
+  .themepick{order:2}
+  .themebtn{width:30px;height:30px}
+}
+@media print{ .themepick{display:none} }
