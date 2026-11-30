@@ -219,10 +219,20 @@ input.sr-only:focus-visible + label{outline:2px solid var(--accent);outline-offs
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
 @media (max-width:640px){ #memberForm input[type=text]{font-size:16px} }
 /* ---------- раздел «Продажи» ---------- */
-.revbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:18px 0 6px}
-.revtools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
-.chips.seg .chip{font-size:13px;padding:7px 13px}
-#revNote{margin:4px 0 0}
+.revbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:20px 0 0;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.chips.seg .chip{font-size:13px;padding:7px 14px}
+#kpiRev{grid-template-columns:repeat(4,minmax(0,1fr))}
+.revctl{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin:14px 0 4px}
+.ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ctl-lab{font-size:12px;color:var(--muted)}
+.ctl select{min-width:220px}
+#revNote{margin:2px 0 12px}
+.chartbox.big{height:400px}
+.chartcard{margin-top:4px}
+.tblhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:26px 0 10px}
+.tblhead h2{margin:0}
+.tblhead .toolbar{margin:0}
+p.lead{margin:0 0 12px}
 .grid.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 td.up{color:var(--ok)} td.down{color:var(--bad)}
 td.strong,th.strong,.strong{font-weight:600}
@@ -239,9 +249,13 @@ table.plan input{width:96px;text-align:right;font:13px var(--f-num);color:var(--
 table.plan td,table.plan th{padding:5px 8px}
 @media (max-width:640px){
   .revbar{margin-top:12px}
+  .chartbox.big{height:300px}
+  #kpiRev{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ctl select{min-width:0;width:100%}
+  .ctl{width:100%}
   .chips.seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%;padding-bottom:2px}
   .chips.seg::-webkit-scrollbar{display:none}
   .chips.seg .chip{flex:none}
   table.plan input,td.note-cell input{font-size:16px}
 }
-@media print{ .revtools,#revTabs{display:none} }
+@media print{ .revctl,#revTabs,#btnRevXlsx{display:none} }
