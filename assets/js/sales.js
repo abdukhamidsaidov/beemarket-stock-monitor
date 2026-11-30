@@ -103,8 +103,21 @@ function byMonth(rows,keyFn,keys,extraMonths){
   a.forEach((o,i)=>{ const p=a[i-1]; o.dM=p?o.T-p.T:null; o.dMp=p&&p.T>0?o.T/p.T-1:null; o.marP=o.mrev>0?o.mar/o.mrev:null; });
   return a;
 }
+/* период для недельных графиков: весь, последние 3 календарных месяца, последний месяц — с явными номерами недель */
 let period="all";
-const inPeriod=a=>period==="all"?a:a.slice(-Number(period));
+function periodOpts(){
+  const W=C.weeks, lastM=C.d1.slice(0,7), y=+lastM.slice(0,4), m=+lastM.slice(5,7);
+  const m3=new Date(Date.UTC(y,m-3,1)).toISOString().slice(0,7), from=k=>W.filter(w=>w.to>=k+"-01");
+  const rng=ws=>" · нед. "+ws[0].n+"–"+ws[ws.length-1].n, cap=s=>s[0].toUpperCase()+s.slice(1);
+  const o=[["all","Весь период"+rng(W),W]], q=from(m3), mo=from(lastM);
+  if(q.length&&q.length<W.length) o.push(["3m",cap(MON_FULL[+m3.slice(5,7)-1])+" – "+MON_FULL[m-1]+rng(q),q]);
+  if(mo.length&&mo.length<(q.length||W.length)) o.push(["1m",cap(MON_FULL[m-1])+rng(mo),mo]);
+  return o;
+}
+function periodWeeks(){ const o=periodOpts(); return (o.find(x=>x[0]===period)||o[0])[2]; }
+function periodLabel(){ const o=periodOpts(); return (o.find(x=>x[0]===period)||o[0])[1].split(" · ")[0].toLowerCase(); }
+const periodKeys=()=>new Set(periodWeeks().map(w=>w.k));
+const inPeriod=a=>{ const ks=periodKeys(); return a.filter(w=>ks.has(w.wk)); };
 const noMP=r=>r.ch!=="Marketplace";
 
 /* ---------- форматирование ---------- */
@@ -122,11 +135,11 @@ const mlnTick={callback:v=>v.toLocaleString("ru-RU")};
 /* ---------- графики ---------- */
 function stackCfg(labels,series,opts={}){
   const panel=css("--panel");
-  const ds=series.map(s=>({label:s.label,data:s.data,backgroundColor:s.color,borderColor:panel,borderWidth:opts.line?0:{top:1,right:0,bottom:0,left:0},borderRadius:2,borderSkipped:false,stack:"s"}));
+  const ds=series.map(s=>({label:s.label,data:s.data,backgroundColor:s.color,borderColor:panel,borderWidth:opts.line?0:{top:1,right:0,bottom:0,left:0},borderRadius:2,borderSkipped:false,stack:"s",categoryPercentage:.86,barPercentage:.92,maxBarThickness:40}));
   const pct=!!opts.pct;
   return {type:"bar",data:{labels,datasets:ds},options:{
     interaction:{mode:"index",intersect:false},
-    plugins:{legend:{display:series.length>1,labels:{color:css("--ink"),boxWidth:12}},tooltip:{callbacks:{
+    plugins:{legend:{display:series.length>1,position:"top",align:"start",labels:{color:css("--ink"),boxWidth:12,boxHeight:12,padding:14}},tooltip:{callbacks:{
       title:items=>opts.title?opts.title(items[0].dataIndex):items[0].label,
       label:c=>" "+c.dataset.label+": "+(c.raw==null?"—":c.raw.toLocaleString("ru-RU",{maximumFractionDigits:1})+(pct?"%":" млн")),
       footer:items=>pct?"":"Итого: "+sum(items,i=>i.raw||0).toLocaleString("ru-RU",{maximumFractionDigits:1})+" млн"}}},
@@ -137,8 +150,6 @@ function weekChart(id,weeks,keys,colorOf,pct){
   const series=keys.map(k=>({label:k,color:colorOf(k),data:weeks.map(w=>pct?(w.T>0?+(w[k]/w.T*100).toFixed(2):0):+((w[k]||0)/1e6).toFixed(3))}));
   UI.chart(id,stackCfg(labels,series,{pct,title:i=>"Неделя "+weeks[i].n+" · "+fmtD(weeks[i].from).slice(0,5)+"–"+fmtD(weeks[i].to)+(weeks[i].part?" (неполная)":"")}));
 }
-function card(title,note,id,tall){ const c=el("div",{class:"card"}); c.append(el("h3",{text:title})); if(note) c.append(el("p",{class:"note",text:note})); const b=el("div",{class:"chartbox"+(tall?" tall":"")}); b.append(el("canvas",{id,role:"img","aria-label":title})); c.append(b); return c; }
-const grid2=(...k)=>{ const g=el("div",{class:"grid two mt12"}); g.append(...k); return g; };
 const h2=(t,small)=>{ const h=el("h2",{text:t}); if(small) h.append(el("small",{text:small})); return h; };
 const tbox=id=>el("div",{class:"tablebox",id});
 
@@ -154,129 +165,153 @@ async function persist(noteEl){
   say(ok?"Сохранено в этом браузере":"Применено до перезагрузки страницы (хранилище браузера недоступно)"); return !!ok;
 }
 
-/* ================= вид ================= */
+/* ================= вид: подвкладка → (переключатель внутри) → один большой график → таблица ================= */
 const SUBS=[["channels","Каналы"],["brands","Бренды"],["nomp","Без МП"],["online","Онлайн + Хамби"],["months","Месяцы"],["pivot","Бренд × месяц"]];
-let sub="channels";
+const INNER={nomp:[["ch","Каналы без МП"],["br","Бренды без МП"],["mp","Заказы МП по брендам"]],months:[["ch","Каналы и план"],["br","Бренды"],["ty","Тип продажи"]]};
+let sub="channels"; const inner={nomp:"ch",months:"ch"};
 try{ const v=localStorage.getItem("bm-rtab"); if(SUBS.some(([k])=>k===v)) sub=v; }catch(_){}
-let editNotes=false, pivotMP="all", brandMode="mln", chanMode="rows";
+let show="mln", brandPick="all", editNotes=false, pivotMP="all", chanMode="rows";
+
+/* элементы управления: подпись + кнопки-переключатели */
+function seg(label,opts,get,set){
+  const w=el("div",{class:"ctl"}); if(label) w.append(el("span",{class:"ctl-lab",text:label}));
+  const g=el("div",{class:"chips",role:"group","aria-label":label||"Вид"});
+  opts.forEach(([k,t])=>{ const b=el("button",{type:"button",class:"chip","aria-pressed":String(k===get()),text:t}); b.onclick=()=>{ set(k); renderRevenue(); }; g.append(b); });
+  w.append(g); return w;
+}
+function pick(label,id,opts,get,set){
+  const w=el("label",{class:"ctl",for:id}); w.append(el("span",{class:"ctl-lab",text:label}));
+  const s=el("select",{id}); opts.forEach(([k,t])=>s.append(el("option",{value:k,text:t}))); s.value=get(); if(s.value!==get()){ set(opts[0][0]); s.value=opts[0][0]; }
+  s.onchange=()=>{ set(s.value); renderRevenue(); }; w.append(s); return w;
+}
 
 function renderRevenue(){
-  const B=base(), host=$("revBody");
-  host.textContent="";
+  const B=base(), host=$("revBody"), ctl=$("revCtl");
+  host.textContent=""; ctl.textContent="";
   if(!B.rows.length){ $("kpiRev").textContent=""; host.append(el("div",{class:"empty",text:"Нет продаж для выбранных фильтров. Проверьте категорию и бренд в шапке."})); return; }
-  kpis();
   UI.chipRow("revTabs",SUBS,()=>sub,v=>{ sub=v; try{ localStorage.setItem("bm-rtab",v); }catch(_){} },renderRevenue);
   const weekly=sub!=="months"&&sub!=="pivot";
-  $("revPeriodWrap").hidden=!weekly;
-  UI.chipRow("revPeriod",[["all","Все недели"],["26","26 недель"],["13","13 недель"]],()=>period,v=>period=v,renderRevenue);
-  $("revNote").textContent="Продажи "+fmtD(B.d0)+"–"+fmtD(B.d1)+" · суммы в млн сум · без отмен, списаний и строк с суммой 0";
+  if(INNER[sub]) ctl.append(seg("",INNER[sub],()=>inner[sub],v=>inner[sub]=v));
+  if(weekly) ctl.append(pick("Период","revPeriodSel",periodOpts().map(o=>[o[0],o[1]]),()=>period,v=>period=v));
+  if(sub==="brands") ctl.append(pick("Бренд на графике","revBrandSel",[["all","Все бренды"],...C.top.map(b=>[b,b]),...(C.top.length>=5?[["pair",C.top[3]+" и "+C.top[4]]]:[])],()=>brandPick,v=>brandPick=v));
+  if(sub!=="pivot") ctl.append(seg("Показать",[["mln","млн сум"],["pct","доля, %"]],()=>show,v=>show=v));
+  kpis();
+  const early=B.d0>B.d0.slice(0,4)+"-01-07";
+  $("revNote").textContent="Данные: "+fmtD(B.d0)+"–"+fmtD(B.d1)+" · без отмен, списаний и строк с суммой 0"+
+    (early?" · Чтобы видеть с начала года, один раз загрузите отчёт по продажам с 01.01 — дальше продажи накапливаются сами.":"");
   ({channels:vChannels,brands:vBrands,nomp:vNoMP,online:vOnline,months:vMonths,pivot:vPivot}[sub]||vChannels)(host);
 }
 
-/* ---------- KPI ---------- */
+/* ---------- KPI: 4 плитки, считаются за выбранный период ---------- */
 function kpis(){
-  const B=C, rows=B.rows, T=sum(rows,r=>r.v);
-  /* если последняя неделя ещё идёт — в плитке последняя полная неделя, текущая показана отдельно (иначе W2W «−60%» пугает) */
-  const all=byWeek(rows,r=>r.ch,[]); let lw=all[all.length-1], pw=all[all.length-2], cur=null;
+  const B=C, ks=new Set(periodWeeks().map(w=>w.k)), rows=(sub==="months"||sub==="pivot")?B.rows:B.rows.filter(r=>ks.has(r.w)), T=sum(rows,r=>r.v);
+  /* если последняя неделя ещё идёт — в плитке последняя полная неделя, текущая показана отдельно */
+  const all=byWeek(B.rows,r=>r.ch,[]); let lw=all[all.length-1], pw=all[all.length-2], cur=null;
   if(lw.to>B.d1&&all.length>1){ cur=lw; lw=pw; pw=all[all.length-3]; }
   const curDays=cur?Math.round((Date.parse(B.d1)-Date.parse(cur.from))/864e5)+1:0;
-  const mk=B.months[B.months.length-1], mT=sum(rows.filter(r=>r.m===mk),r=>r.v);
+  const mk=B.months[B.months.length-1], mT=sum(B.rows.filter(r=>r.m===mk),r=>r.v);
   const plan=(S.params.salesPlans||{})[mk], pT=plan&&plan.total;
   const y=+mk.slice(0,4), mm=+mk.slice(5,7), dim=daysIn(y,mm), last=B.d1.slice(0,7)===mk?+B.d1.slice(8,10):dim;
   const fc=last<dim&&B.d0<=mk+"-01" ? mT/last*dim : null;
-  const mp=sum(rows.filter(r=>r.ch==="Marketplace"),r=>r.v), os=sum(rows.filter(r=>r.ch==="Online"||r.ch==="Superapps"),r=>r.v), bn=sum(rows.filter(r=>r.bn),r=>r.v);
+  const mp=sum(rows.filter(r=>r.ch==="Marketplace"),r=>r.v);
   const arrow=v=>v==null?"":(v>=0?"▲ +":"▼ −")+(Math.abs(v)*100).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+"%";
+  const pl=(sub==="months"||sub==="pivot")?"весь период":periodLabel();
   UI.tiles("kpiRev",[
-    {lab:"Выручка за период",val:fmtM(T),u:"млн",sub:fmtD(B.d0)+"–"+fmtD(B.d1)+" · "+fmtI(sum(rows,r=>r.q))+" позиций"},
+    {lab:"Выручка · "+pl,val:fmtM(T),u:"млн",sub:fmtI(sum(rows,r=>r.q))+" позиций"},
     {lab:"Неделя "+lw.n+" · "+fmtD(lw.from).slice(0,5)+"–"+fmtD(lw.to).slice(0,5),val:fmtM(lw.T),u:"млн",cls:"attn",
-      sub:(pw?"к неделе "+pw.n+": "+arrow(lw.dWp)+" ("+sgn(lw.dW,fmtM)+" млн)":"")+(cur?" · неделя "+cur.n+" идёт: "+fmtM(cur.T)+" млн за "+curDays+" дн.":"")},
+      sub:(pw?"к неделе "+pw.n+": "+arrow(lw.dWp):"")+(cur?" · нед. "+cur.n+" идёт: "+fmtM(cur.T)+" млн за "+curDays+" дн.":"")},
     {lab:MON_FULL[mm-1][0].toUpperCase()+MON_FULL[mm-1].slice(1)+(last<dim?" (по "+fmtD(B.d1).slice(0,5)+")":""),val:fmtM(mT),u:"млн",
-      sub: pT ? "план "+fmtM(pT)+" млн · выполнено "+fmtP(mT/pT)+(fc?" · прогноз "+fmtP(fc/pT):"") : (fc?"прогноз на месяц "+fmtM(fc)+" млн · план не задан":"план не задан"),
+      sub: pT ? "план "+fmtM(pT)+" млн · выполнено "+fmtP(mT/pT)+(fc?" · прогноз "+fmtP(fc/pT):"") : (fc?"прогноз "+fmtM(fc)+" млн · план не задан":"план не задан"),
       cls: pT&&(fc||mT)/pT<1 ? "warn" : ""},
-    {lab:"Доля маркетплейсов",val:fmtP(mp/(T||1)),sub:"без МП: "+fmtM(T-mp)+" млн"},
-    {lab:"Онлайн + Суперапп",val:fmtP(os/(T||1)),sub:fmtM(os)+" млн"},
-    {lab:"Рассрочка Alif + TBC",val:fmtP(bn/(T||1)),sub:fmtM(bn)+" млн"}
+    {lab:"Доля МП · "+pl,val:fmtP(mp/(T||1)),sub:"без МП: "+fmtM(T-mp)+" млн"}
   ]);
+}
+
+/* ---------- общие блоки ---------- */
+function chartCard(host,title,note,id){
+  const c=el("div",{class:"card chartcard"}); c.append(el("h3",{text:title})); if(note) c.append(el("p",{class:"note",text:note}));
+  const b=el("div",{class:"chartbox big"}); b.append(el("canvas",{id,role:"img","aria-label":title})); c.append(b); host.append(c);
+}
+const unitNote=()=>show==="pct"?"доля в выручке недели, %":"млн сум по неделям; наведите на столбец — итог недели";
+/* таблица по неделям: в режиме «доля, %» — доли колонок, TOTAL всегда в млн */
+function weekTable(host,id,W,keys,opts={}){
+  const pc=show==="pct", head=el("div",{class:"tblhead"});
+  head.append(el("h2",{text:opts.title||"По неделям"}));
+  if(opts.tools) head.append(opts.tools);
+  host.append(head); const box=tbox(id); host.append(box);
+  if(opts.box) return opts.box(box);
+  const cols=[colWeek,...keys.map(k=>pc?{key:k,label:k,n:1,get:r=>r.T>0?r[k]/r.T:null,f:fmtP}:colM(k)),{key:"T",label:"Итого, млн",n:1,f:fmtM,cls:"strong"},
+    {key:"dWp",label:"К прошлой неделе",n:1,render:pctCell},...(opts.extra||[])];
+  const foot=Object.assign(pc?{}:Object.fromEntries(keys.map(k=>[k,sum(W,w=>w[k])])),{T:sum(W,w=>w.T)},opts.foot||{});
+  UI.table(id,cols,W,{sort:"wk",dir:-1,foot});
 }
 
 /* ---------- Каналы (листы «Отчет», «Коммерция», «Сводная 2») ---------- */
 function vChannels(host){
   const keys=keysCh(C.rows), W=inPeriod(byWeek(C.rows,r=>r.ch,keys));
-  host.append(grid2(card("Продажи по каналам","млн сум по неделям; в подсказке — итог недели","chRevCh"),card("Распределение по каналам","доля канала в выручке недели, %","chRevChP")));
-  weekChart("chRevCh",W,keys,chColor,false); weekChart("chRevChP",W,keys,chColor,true);
-  const tb=el("div",{class:"toolbar mt12"});
-  const chips=el("div",{class:"chips",id:"chanMode"}); tb.append(chips);
-  const notesNote=el("span",{class:"small muted"});
+  chartCard(host,"Продажи по каналам",unitNote(),"chRev");
+  weekChart("chRev",W,keys,chColor,show==="pct");
+  const tools=el("div",{class:"toolbar"}); const note=el("span",{class:"small muted",id:"revSaveNote"});
+  tools.append(seg("",[["rows","Недели строками"],["cols","Сводная"]],()=>chanMode,v=>{ chanMode=v; editNotes=false; }));
   if(editor()&&chanMode==="rows"){
     const b=el("button",{type:"button",class:"btn ghost",text:editNotes?"Сохранить комментарии":"Комментарии к неделям"});
     b.onclick=async()=>{ if(!editNotes){ editNotes=true; renderRevenue(); return; }
       const nn=Object.assign({},S.params.salesNotes||{}); host.querySelectorAll("input[data-wk]").forEach(i=>{ const v=i.value.trim().slice(0,200); if(v) nn[i.dataset.wk]=v; else delete nn[i.dataset.wk]; });
       S.params.salesNotes=nn; editNotes=false; renderRevenue(); await persist($("revSaveNote")); };
-    tb.append(b);
-    if(editNotes){ const c=el("button",{type:"button",class:"btn ghost",text:"Отмена"}); c.onclick=()=>{ editNotes=false; renderRevenue(); }; tb.append(c); }
+    tools.append(b);
+    if(editNotes){ const c=el("button",{type:"button",class:"btn ghost",text:"Отмена"}); c.onclick=()=>{ editNotes=false; renderRevenue(); }; tools.append(c); }
   }
-  notesNote.id="revSaveNote"; tb.append(notesNote);
-  host.append(h2("Продажи по каналам по неделям","W2W — изменение к предыдущей неделе"),tb);
-  UI.chipRow("chanMode",[["rows","Недели в строках"],["cols","Сводная: недели в столбцах"]],()=>chanMode,v=>chanMode=v,renderRevenue);
-  const box=tbox("tRevCh"); host.append(box);
-  if(chanMode==="cols"){ pivotTable(box,W,keys); return; }
+  tools.append(note);
   const notes=S.params.salesNotes||{};
-  const cols=[colWeek,...keys.map(k=>colM(k)),{key:"T",label:"TOTAL",n:1,f:fmtM,cls:"strong"},{key:"dW",label:"W2W, млн",n:1,render:(td,v)=>deltaCell(td,v)},{key:"dWp",label:"W2W, %",n:1,render:pctCell},
-    {key:"note",label:"Комментарий",l:1,cls:"note-cell",get:r=>notes[r.wk]||"",render:(td,v,r)=>{ if(editNotes){ const i=el("input",{type:"text","data-wk":r.wk,maxlength:"200","aria-label":"Комментарий к неделе "+r.n,placeholder:"событие недели"}); i.value=v; td.append(i); } else td.textContent=v||""; }}];
-  UI.table("tRevCh",cols,W,{sort:"wk",dir:-1,foot:Object.assign(Object.fromEntries(keys.map(k=>[k,sum(W,w=>w[k])])),{T:sum(W,w=>w.T)})});
+  weekTable(host,"tRevCh",W,keys,{title:"Каналы по неделям",tools,
+    box: chanMode==="cols" ? box=>pivotTable(box,W,keys) : null,
+    extra:[{key:"note",label:"Комментарий",l:1,cls:"note-cell",get:r=>notes[r.wk]||"",render:(td,v,r)=>{ if(editNotes){ const i=el("input",{type:"text","data-wk":r.wk,maxlength:"200","aria-label":"Комментарий к неделе "+r.n,placeholder:"событие недели"}); i.value=v; td.append(i); } else td.textContent=v||""; }}]});
 }
 /* «Сводная 2»: каналы в строках, недели в столбцах */
 function pivotTable(box,W,keys){
-  box.textContent=""; const t=el("table"), hd=el("thead"), hr=el("tr");
+  box.textContent=""; const t=el("table"), hd=el("thead"), hr=el("tr"), pc=show==="pct";
   hr.append(el("th",{class:"l",text:"Канал \\ неделя"})); W.forEach(w=>hr.append(el("th",{class:"n",text:String(w.n),title:fmtD(w.from)+"–"+fmtD(w.to)}))); hr.append(el("th",{class:"n",text:"Итого"}));
-  hd.append(hr); t.append(hd); const tb=el("tbody");
-  for(const k of [...keys,"T"]){ const tr=el("tr"); tr.append(el("td",{class:"l"+(k==="T"?" strong":""),text:k==="T"?"TOTAL":k}));
-    W.forEach(w=>tr.append(el("td",{class:"n",text:fmtM(w[k])}))); tr.append(el("td",{class:"n strong",text:fmtM(sum(W,w=>w[k]))})); tb.append(tr); }
+  hd.append(hr); t.append(hd); const tb=el("tbody"), TT=sum(W,w=>w.T);
+  for(const k of [...keys,"T"]){ const tr=el("tr"); tr.append(el("td",{class:"l"+(k==="T"?" strong":""),text:k==="T"?"Итого, млн":k}));
+    W.forEach(w=>tr.append(el("td",{class:"n",text:pc&&k!=="T"?fmtP(w.T>0?w[k]/w.T:null):fmtM(w[k])}))); const s=sum(W,w=>w[k]);
+    tr.append(el("td",{class:"n strong",text:pc&&k!=="T"?fmtP(TT>0?s/TT:null):fmtM(s)})); tb.append(tr); }
   t.append(tb); box.append(t);
 }
 
-/* ---------- Бренды (листы «Бренды», «Коммерция») ---------- */
+/* ---------- Бренды (листы «Бренды», «Коммерция»): один график, бренд выбирается ---------- */
 function brandKeys(){ return [...C.top,"Others"]; }
-function brandTable(id,W,keys){
-  const pc=brandMode==="pct";
-  const cols=[colWeek,...keys.map(k=>pc?{key:k,label:k,n:1,get:r=>r.T>0?r[k]/r.T:null,f:fmtP}:colM(k)),{key:"T",label:"TOTAL",n:1,f:fmtM,cls:"strong"},{key:"dWp",label:"W2W, %",n:1,render:pctCell}];
-  UI.table(id,cols,W,{sort:"wk",dir:-1,foot:pc?{T:sum(W,w=>w.T)}:Object.assign(Object.fromEntries(keys.map(k=>[k,sum(W,w=>w[k])])),{T:sum(W,w=>w.T)})});
-}
 function vBrands(host){
   const keys=brandKeys(), W=inPeriod(byWeek(C.rows,r=>r.b6,keys)), col=k=>brColor(k,C.top);
-  host.append(grid2(card("Динамика по брендам","млн сум по неделям","chRevBr"),card("Динамика по брендам, %","доля бренда в выручке недели","chRevBrP")));
-  weekChart("chRevBr",W,keys,col,false); weekChart("chRevBrP",W,keys,col,true);
-  // малые графики по брендам, как в листе «Коммерция»
-  const g=el("div",{class:"grid four mt12"}); const one=C.top.slice(0,3), pair=C.top.slice(3,5);
-  one.forEach((b,i)=>g.append(card(b,"млн сум по неделям","chRevB"+i)));
-  if(pair.length) g.append(card(pair.join(" и "),"млн сум по неделям","chRevBpair"));
-  host.append(g);
-  one.forEach((b,i)=>weekChart("chRevB"+i,W,[b],col,false));
-  if(pair.length) weekChart("chRevBpair",W,pair,col,false);
-  const tb=el("div",{class:"toolbar mt12"}); tb.append(el("div",{class:"chips",id:"brandMode"}));
-  host.append(h2("Продажи по брендам по неделям","Others — все бренды кроме перечисленных в параметрах"),tb,tbox("tRevBr"));
-  UI.chipRow("brandMode",[["mln","млн сум"],["pct","Доля, %"]],()=>brandMode,v=>brandMode=v,renderRevenue);
-  brandTable("tRevBr",W,keys);
+  const sel = brandPick==="pair" ? C.top.slice(3,5) : (brandPick!=="all"&&C.top.includes(brandPick)) ? [brandPick] : keys;
+  const one=sel.length<keys.length;
+  chartCard(host, one?sel.join(" и "):"Продажи по брендам", one&&show==="pct"?"доля в общей выручке недели, %":unitNote(), "chRev");
+  if(one&&show==="pct"){ // доля выбранного бренда в общей выручке недели
+    UI.chart("chRev",stackCfg(W.map(w=>String(w.n)),sel.map(k=>({label:k,color:col(k),data:W.map(w=>w.T>0?+(w[k]/w.T*100).toFixed(2):0)})),{pct:true,title:i=>"Неделя "+W[i].n+" · "+fmtD(W[i].from).slice(0,5)+"–"+fmtD(W[i].to)}));
+    charts_unclamp();
+  } else weekChart("chRev",W,sel,col,show==="pct");
+  weekTable(host,"tRevBr",W,keys,{title:"Бренды по неделям"});
 }
+/* у одного бренда доля редко выше 60% — шкалу до 100% не фиксируем */
+function charts_unclamp(){ const c=window.Chart&&Chart.getChart&&Chart.getChart("chRev"); if(c){ c.options.scales.y.max=undefined; c.update(); } }
 
 /* ---------- Без МП (листы «Отчет без МП», «Без МП», «Анализ по Брендам без МП») ---------- */
 function vNoMP(host){
-  const rows=C.rows.filter(noMP), keysC=keysCh(C.rows).filter(k=>k!=="Marketplace"), keysB=brandKeys(), col=k=>brColor(k,C.top);
-  const Wc=inPeriod(byWeek(rows,r=>r.ch,keysC)), Wb=inPeriod(byWeek(rows,r=>r.b6,keysB));
-  const Wm=inPeriod(byWeek(C.rows.filter(r=>r.ch==="Marketplace"),r=>r.b6,keysB));
-  const T=sum(C.rows,r=>r.v), mp=T-sum(rows,r=>r.v);
-  const p=el("p",{class:"privacy",text:"Маркетплейсы (Uzum Market, Yandex Market) — отдельный канал со своим трафиком и правилами. Здесь все продажи без них: "+fmtM(T-mp)+" млн, "+fmtP((T-mp)/(T||1))+" выручки периода."});
-  host.append(p);
-  host.append(grid2(card("Продажи по каналам без МП","млн сум по неделям","chRevNc"),card("Динамика по брендам без МП","млн сум по неделям","chRevNb")));
-  weekChart("chRevNc",Wc,keysC,chColor,false); weekChart("chRevNb",Wb,keysB,col,false);
-  host.append(h2("Каналы без МП по неделям"),tbox("tRevNc"));
-  UI.table("tRevNc",[colWeek,...keysC.map(k=>colM(k)),{key:"T",label:"Total",n:1,f:fmtM,cls:"strong"},{key:"dWp",label:"W2W, %",n:1,render:pctCell}],Wc,{sort:"wk",dir:-1,foot:Object.assign(Object.fromEntries(keysC.map(k=>[k,sum(Wc,w=>w[k])])),{T:sum(Wc,w=>w.T)})});
-  host.append(h2("Бренды без МП по неделям"),tbox("tRevNb"));
-  brandTable("tRevNb",Wb,keysB);
-  host.append(grid2(card("Заказы МП по брендам","млн сум по неделям, только Uzum и Yandex Market","chRevMb")));
-  weekChart("chRevMb",Wm,keysB,col,false);
-  host.append(h2("Заказы МП по брендам по неделям"),tbox("tRevMb"));
-  brandTable("tRevMb",Wm,keysB);
+  const v=inner.nomp, col=k=>brColor(k,C.top), keysB=brandKeys();
+  const T=sum(C.rows.filter(r=>periodKeys().has(r.w)),r=>r.v), mpT=sum(C.rows.filter(r=>r.ch==="Marketplace"&&periodKeys().has(r.w)),r=>r.v);
+  host.append(el("p",{class:"small muted lead",text:"Маркетплейсы (Uzum, Yandex Market) — отдельный канал со своим трафиком. За период: МП "+fmtM(mpT)+" млн ("+fmtP(mpT/(T||1))+"), без МП "+fmtM(T-mpT)+" млн."}));
+  if(v==="ch"){
+    const keys=keysCh(C.rows).filter(k=>k!=="Marketplace"), W=inPeriod(byWeek(C.rows.filter(noMP),r=>r.ch,keys));
+    chartCard(host,"Продажи по каналам без МП",unitNote(),"chRev"); weekChart("chRev",W,keys,chColor,show==="pct");
+    weekTable(host,"tRevN",W,keys,{title:"Каналы без МП по неделям"});
+  } else if(v==="br"){
+    const W=inPeriod(byWeek(C.rows.filter(noMP),r=>r.b6,keysB));
+    chartCard(host,"Бренды без МП",unitNote(),"chRev"); weekChart("chRev",W,keysB,col,show==="pct");
+    weekTable(host,"tRevN",W,keysB,{title:"Бренды без МП по неделям"});
+  } else {
+    const W=inPeriod(byWeek(C.rows.filter(r=>r.ch==="Marketplace"),r=>r.b6,keysB));
+    chartCard(host,"Заказы МП по брендам","только Uzum и Yandex Market · "+unitNote(),"chRev"); weekChart("chRev",W,keysB,col,show==="pct");
+    weekTable(host,"tRevN",W,keysB,{title:"Заказы МП по брендам по неделям"});
+  }
 }
 
 /* ---------- Онлайн + Хамби (лист «Хамби +Онлайн») ---------- */
@@ -285,12 +320,9 @@ function vOnline(host){
   const W=inPeriod(byWeek(rows,r=>r.b6,keys));
   const split=new Map(byWeek(rows,r=>r.ch,["Online","Superapps"]).map(w=>[w.wk,w]));
   W.forEach(w=>{ const s=split.get(w.wk); w.on=s?s.Online:0; w.sa=s?s.Superapps:0; });
-  host.append(grid2(card("Динамика по брендам в Онлайн + Хамби","млн сум по неделям: онлайн-склад и суперапп (Hambi, OQ)","chRevOn"),card("Онлайн и суперапп","млн сум по неделям","chRevOnS")));
-  weekChart("chRevOn",W,keys,col,false);
-  weekChart("chRevOnS",W.map(w=>Object.assign({},w,{Online:w.on,Superapps:w.sa})),["Online","Superapps"],chColor,false);
-  host.append(h2("Онлайн + Хамби по брендам по неделям"),tbox("tRevOn"));
-  UI.table("tRevOn",[colWeek,...keys.map(k=>colM(k)),{key:"T",label:"TOTAL",n:1,f:fmtM,cls:"strong"},{key:"on",label:"из них Online",n:1,f:fmtM},{key:"sa",label:"из них Superapps",n:1,f:fmtM},{key:"dWp",label:"W2W, %",n:1,render:pctCell}],W,
-    {sort:"wk",dir:-1,foot:Object.assign(Object.fromEntries(keys.map(k=>[k,sum(W,w=>w[k])])),{T:sum(W,w=>w.T),on:sum(W,w=>w.on),sa:sum(W,w=>w.sa)})});
+  chartCard(host,"Бренды в Онлайн + Хамби","онлайн-склад и суперапп (Hambi, OQ) · "+unitNote(),"chRev");
+  weekChart("chRev",W,keys,col,show==="pct");
+  weekTable(host,"tRevOn",W,keys,{title:"Онлайн + Хамби по неделям",extra:[{key:"on",label:"из них Online",n:1,f:fmtM},{key:"sa",label:"из них Хамби/OQ",n:1,f:fmtM}],foot:{on:sum(W,w=>w.on),sa:sum(W,w=>w.sa)}});
 }
 
 /* ---------- Месяцы (лист «Месяц») ---------- */
@@ -298,43 +330,50 @@ function planMonths(){
   const P=S.params.salesPlans||{}, ys=new Set(C.months.map(m=>m.slice(0,4)));
   return Object.keys(P).filter(m=>/^\d{4}-\d{2}$/.test(m)&&ys.has(m.slice(0,4))&&(P[m].total>0||Object.keys(P[m].brands||{}).length));
 }
-function vMonths(host){
-  const P=S.params.salesPlans||{}, keys=keysCh(C.rows), multi=C.multiYear;
-  const M=byMonth(C.rows,r=>r.ch,keys,planMonths());
-  const lastM=C.d1.slice(0,7), dim=daysIn(+lastM.slice(0,4),+lastM.slice(5,7)), lastD=+C.d1.slice(8,10);
-  M.forEach(o=>{ const pl=P[o.mk]; o.plan=pl&&pl.total>0?pl.total:null; o.fp=o.plan?o.T/o.plan:null;
-    o.fc = (o.mk===lastM&&lastD<dim&&C.d0<=o.mk+"-01") ? o.T/lastD*dim : null; o.fcp=o.fc&&o.plan?o.fc/o.plan:null;
-    if(o.mk>lastM){ o.dM=null; o.dMp=null; o.fp=null; o.T=null; o.marP=null; keys.forEach(k=>o[k]=null); } });  // будущие месяцы: есть план, факта ещё нет
-  // факт по каналам + план (одна ось, одни единицы — млн сум)
-  host.append(grid2(card("Факт по каналам и план","млн сум по месяцам; линия — план","chRevMo"),card("Аналитика по брендам","млн сум по месяцам","chRevMoB")));
-  const labels=M.map(o=>monLabel(o.mk,multi));
-  const cfg=stackCfg(labels,keys.map(k=>({label:k,color:chColor(k),data:M.map(o=>o[k]==null?null:+(o[k]/1e6).toFixed(3))})),{title:i=>MON_FULL[+M[i].mk.slice(5,7)-1]+" "+M[i].mk.slice(0,4)});
-  if(M.some(o=>o.plan)) cfg.data.datasets.push({type:"line",label:"План",data:M.map(o=>o.plan?+(o.plan/1e6).toFixed(3):null),borderColor:css("--ink"),backgroundColor:css("--ink"),borderWidth:2,borderDash:[6,4],pointRadius:4,pointHoverRadius:6,spanGaps:true,stack:"plan"});
-  cfg.options.plugins.tooltip.callbacks.footer=items=>{ const f=items.filter(i=>i.dataset.stack==="s"); return "Факт: "+sum(f,i=>i.raw).toLocaleString("ru-RU",{maximumFractionDigits:1})+" млн"; };
-  UI.chart("chRevMo",cfg);
-  const kb=brandKeys(), MB=byMonth(C.rows,r=>r.b6,kb);
-  UI.chart("chRevMoB",{type:"line",data:{labels:MB.map(o=>monLabel(o.mk,multi)),datasets:C.top.map(b=>({label:b,data:MB.map(o=>+(o[b]/1e6).toFixed(3)),borderColor:brColor(b,C.top),backgroundColor:brColor(b,C.top),borderWidth:2,pointRadius:4,pointHoverRadius:6,tension:.2}))},
-    options:{interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:css("--ink"),boxWidth:12}},tooltip:{callbacks:{label:c=>" "+c.dataset.label+": "+c.raw.toLocaleString("ru-RU",{maximumFractionDigits:1})+" млн"}}},scales:{x:{grid:{display:false}},y:{beginAtZero:true,ticks:mlnTick}}}});
-  const colMon={key:"mk",label:"Месяц",l:1,f:v=>monLabel(v,multi)+(v===lastM&&lastD<dim?" (по "+lastD+"-е)":"")};
-  host.append(h2("Продажи по каналам по месяцам","M2M — к прошлому месяцу; прогноз — темп текущего месяца × дней в месяце; в итоге план и Факт/План — с начала года"),tbox("tRevMo"));
-  UI.table("tRevMo",[colMon,...keys.map(k=>colM(k)),{key:"T",label:"TOTAL",n:1,f:fmtM,cls:"strong"},{key:"dM",label:"M2M, млн",n:1,render:(td,v)=>deltaCell(td,v)},{key:"dMp",label:"M2M, %",n:1,render:pctCell},
-    {key:"plan",label:"План, млн",n:1,f:fmtM},{key:"fp",label:"Факт/План",n:1,f:fmtP,render:(td,v)=>planCell(td,v)},{key:"fc",label:"Прогноз, млн",n:1,f:fmtM},{key:"fcp",label:"Прогноз/План",n:1,render:(td,v)=>planCell(td,v)},
-    {key:"marP",label:"Маржа, %",n:1,f:fmtP}],M,
-    {sort:"mk",dir:1,foot:(()=>{ const done=M.filter(o=>o.mk<=lastM), pYtd=sum(done,o=>o.plan||0), tYtd=sum(done.filter(o=>o.plan),o=>o.T||0);
-      return Object.assign(Object.fromEntries(keys.map(k=>[k,sum(M,o=>o[k]||0)])),{T:sum(M,o=>o.T||0),plan:pYtd||null,fp:pYtd?tYtd/pYtd:null}); })()});
-  // бренды по месяцам + выполнение плана по брендам
-  host.append(h2("Бренды по месяцам"),tbox("tRevMoB"));
-  UI.table("tRevMoB",[colMon,...kb.map(k=>colM(k)),{key:"T",label:"TOTAL",n:1,f:fmtM,cls:"strong"},{key:"dMp",label:"M2M, %",n:1,render:pctCell}],MB,{sort:"mk",dir:1,foot:Object.assign(Object.fromEntries(kb.map(k=>[k,sum(MB,o=>o[k])])),{T:sum(MB,o=>o.T)})});
-  const bp=MB.filter(o=>P[o.mk]&&P[o.mk].brands&&Object.keys(P[o.mk].brands).length);
-  if(bp.length){
-    host.append(h2("Выполнение плана по брендам","факт ÷ план месяца"),tbox("tRevMoBP"));
-    UI.table("tRevMoBP",[colMon,...C.top.map(b=>({key:b,label:b,n:1,get:o=>{ const pl=(P[o.mk].brands||{})[b]; return pl>0?o[b]/pl:null; },render:(td,v)=>planCell(td,v)}))],bp,{sort:"mk",dir:1});
+function monthChart(M,keys,colorOf,opts={}){
+  const pc=show==="pct", multi=C.multiYear, live=M.filter(o=>o.T!=null);
+  const data=k=>M.map(o=>o.T==null?null:pc?(o.T>0?+(o[k]/o.T*100).toFixed(2):0):+((o[k]||0)/1e6).toFixed(3));
+  const cfg=stackCfg(M.map(o=>monLabel(o.mk,multi)),keys.map(k=>({label:k,color:colorOf(k),data:data(k)})),{pct:pc,title:i=>MON_FULL[+M[i].mk.slice(5,7)-1]+" "+M[i].mk.slice(0,4)});
+  if(opts.plan&&!pc&&M.some(o=>o.plan)){
+    cfg.data.datasets.push({type:"line",label:"План",data:M.map(o=>o.plan?+(o.plan/1e6).toFixed(3):null),borderColor:css("--ink"),backgroundColor:css("--ink"),borderWidth:2,borderDash:[6,4],pointRadius:4,pointHoverRadius:6,spanGaps:true,stack:"plan"});
+    cfg.options.plugins.tooltip.callbacks.footer=items=>{ const f=items.filter(i=>i.dataset.stack==="s"); return "Факт: "+sum(f,i=>i.raw||0).toLocaleString("ru-RU",{maximumFractionDigits:1})+" млн"; };
   }
-  // тип продажи (колонка «Тип продажи» таблицы)
-  const tk=C.rows.some(r=>r.ty===CHX)?[...TYPES,CHX]:TYPES, MT=byMonth(C.rows,r=>r.ty,tk);
-  host.append(h2("Тип продажи по месяцам","Alif и TBC — рассрочка, Касса — наличные и карты, B2B — перечисление через банк"),tbox("tRevTy"));
-  UI.table("tRevTy",[colMon,...tk.map(k=>colM(k)),{key:"T",label:"Итого",n:1,f:fmtM,cls:"strong"},{key:"bn",label:"Рассрочка, доля",n:1,get:o=>o.T>0?o.bn/o.T:null,f:fmtP}],MT,{sort:"mk",dir:1,foot:Object.assign(Object.fromEntries(tk.map(k=>[k,sum(MT,o=>o[k])])),{T:sum(MT,o=>o.T)})});
-  planEditor(host);
+  cfg.data.datasets.forEach(d=>{ if(d.type!=="line") d.maxBarThickness=56; });
+  UI.chart("chRev",cfg); return live;
+}
+function vMonths(host){
+  const P=S.params.salesPlans||{}, multi=C.multiYear, v=inner.months, pc=show==="pct";
+  const lastM=C.d1.slice(0,7), dim=daysIn(+lastM.slice(0,4),+lastM.slice(5,7)), lastD=+C.d1.slice(8,10);
+  const colMon={key:"mk",label:"Месяц",l:1,f:x=>monLabel(x,multi)+(x===lastM&&lastD<dim?" (по "+lastD+"-е)":"")};
+  const share=k=>pc?{key:k,label:k,n:1,get:o=>o.T>0?o[k]/o.T:null,f:fmtP}:colM(k);
+  const head=t=>{ const h=el("div",{class:"tblhead"}); h.append(el("h2",{text:t})); host.append(h); };
+  if(v==="ch"){
+    const keys=keysCh(C.rows), M=byMonth(C.rows,r=>r.ch,keys,planMonths());
+    M.forEach(o=>{ const pl=P[o.mk]; o.plan=pl&&pl.total>0?pl.total:null; o.fp=o.plan?o.T/o.plan:null;
+      o.fc = (o.mk===lastM&&lastD<dim&&C.d0<=o.mk+"-01") ? o.T/lastD*dim : null; o.fcp=o.fc&&o.plan?o.fc/o.plan:null;
+      if(o.mk>lastM){ o.dM=null; o.dMp=null; o.fp=null; o.T=null; o.marP=null; keys.forEach(k=>o[k]=null); } });
+    chartCard(host,"Продажи по каналам и план",pc?"доля канала в выручке месяца, %":"млн сум по месяцам; пунктир — план","chRev"); monthChart(M,keys,chColor,{plan:true});
+    head("Каналы по месяцам"); host.append(tbox("tRevMo"));
+    const done=M.filter(o=>o.mk<=lastM), pYtd=sum(done,o=>o.plan||0), tYtd=sum(done.filter(o=>o.plan),o=>o.T||0);
+    UI.table("tRevMo",[colMon,...keys.map(share),{key:"T",label:"Итого, млн",n:1,f:fmtM,cls:"strong"},{key:"dMp",label:"К прошлому месяцу",n:1,render:pctCell},
+      {key:"plan",label:"План, млн",n:1,f:fmtM},{key:"fp",label:"Факт / план",n:1,f:fmtP,render:(td,x)=>planCell(td,x)},{key:"fc",label:"Прогноз, млн",n:1,f:fmtM},{key:"fcp",label:"Прогноз / план",n:1,render:(td,x)=>planCell(td,x)},{key:"marP",label:"Маржа, %",n:1,f:fmtP}],M,
+      {sort:"mk",dir:1,foot:Object.assign(pc?{}:Object.fromEntries(keys.map(k=>[k,sum(M,o=>o[k]||0)])),{T:sum(M,o=>o.T||0),plan:pYtd||null,fp:pYtd?tYtd/pYtd:null})});
+    host.append(el("p",{class:"small muted",text:"Прогноз — темп текущего месяца × число дней в месяце. В строке «Итого» план и факт/план — с начала года по текущий месяц."}));
+    planEditor(host);
+  } else if(v==="br"){
+    const kb=brandKeys(), MB=byMonth(C.rows,r=>r.b6,kb);
+    chartCard(host,"Бренды по месяцам",pc?"доля бренда в выручке месяца, %":"млн сум по месяцам","chRev"); monthChart(MB,kb,k=>brColor(k,C.top));
+    head("Бренды по месяцам"); host.append(tbox("tRevMoB"));
+    UI.table("tRevMoB",[colMon,...kb.map(share),{key:"T",label:"Итого, млн",n:1,f:fmtM,cls:"strong"},{key:"dMp",label:"К прошлому месяцу",n:1,render:pctCell}],MB,{sort:"mk",dir:1,foot:Object.assign(pc?{}:Object.fromEntries(kb.map(k=>[k,sum(MB,o=>o[k])])),{T:sum(MB,o=>o.T)})});
+    const bp=MB.filter(o=>P[o.mk]&&P[o.mk].brands&&Object.keys(P[o.mk].brands).length);
+    if(bp.length){ head("Выполнение плана по брендам"); host.append(tbox("tRevMoBP"));
+      UI.table("tRevMoBP",[colMon,...C.top.map(b=>({key:b,label:b,n:1,get:o=>{ const pl=(P[o.mk].brands||{})[b]; return pl>0?o[b]/pl:null; },render:(td,x)=>planCell(td,x)}))],bp,{sort:"mk",dir:1}); }
+  } else {
+    const tk=C.rows.some(r=>r.ty===CHX)?[...TYPES,CHX]:TYPES, MT=byMonth(C.rows,r=>r.ty,tk);
+    chartCard(host,"Тип продажи по месяцам","Alif и TBC — рассрочка · Касса — наличные и карты · B2B — перечисление через банк","chRev"); monthChart(MT,tk,tyColor);
+    head("Тип продажи по месяцам"); host.append(tbox("tRevTy"));
+    UI.table("tRevTy",[colMon,...tk.map(share),{key:"T",label:"Итого, млн",n:1,f:fmtM,cls:"strong"},{key:"bn",label:"Рассрочка, доля",n:1,get:o=>o.T>0?o.bn/o.T:null,f:fmtP}],MT,{sort:"mk",dir:1,foot:Object.assign(pc?{}:Object.fromEntries(tk.map(k=>[k,sum(MT,o=>o[k])])),{T:sum(MT,o=>o.T)})});
+  }
 }
 function planCell(td,v){ if(v==null){ td.textContent="—"; return; } td.textContent=fmtP(v); td.classList.add(v>=1?"up":"down"); td.prepend(v>=1?"✓ ":"✕ "); }
 
@@ -370,10 +409,10 @@ function planEditor(host){
 /* ---------- Бренд × месяц (листы «Анализ по Брендам» и «… без МП»): все бренды, раскрытие до моделей ---------- */
 const openBrands=new Set();
 function vPivot(host){
-  const tb=el("div",{class:"toolbar mt12"}); tb.append(el("div",{class:"chips",id:"pivotMP"}));
-  const q=el("input",{type:"search",id:"pivotQ",placeholder:"Бренд или модель","aria-label":"Поиск по бренду или модели"}); tb.append(q);
-  host.append(h2("Анализ по брендам: месяцы","млн сум; нажмите на бренд, чтобы раскрыть модели"),tb,tbox("tRevPv"));
-  UI.chipRow("pivotMP",[["all","С МП"],["nomp","Без МП"],["mp","Только МП"]],()=>pivotMP,v=>pivotMP=v,()=>draw());
+  const tb=el("div",{class:"toolbar mt12"});
+  tb.append(seg("Маркетплейсы",[["all","вместе"],["nomp","без МП"],["mp","только МП"]],()=>pivotMP,v=>pivotMP=v));
+  const q=el("input",{type:"search",id:"pivotQ",placeholder:"Найти бренд или модель","aria-label":"Поиск по бренду или модели"}); tb.append(q);
+  host.append(tb,h2("Бренды по месяцам, млн сум","нажмите на бренд, чтобы раскрыть модели"),tbox("tRevPv"));
   const draw=()=>{
     const rows=pivotMP==="nomp"?C.rows.filter(noMP):pivotMP==="mp"?C.rows.filter(r=>r.ch==="Marketplace"):C.rows;
     const ms=C.months, B=new Map(); let T=0; const mt={};

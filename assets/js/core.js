@@ -126,8 +126,25 @@ function buildCompact(st, sa, meta, prev){
     const a=sagg.get(key)||[0,0,0]; a[0]+=1; a[1]+=amt; a[2]+=mar||0; sagg.set(key,a);
   }
   const sales=[...sagg].map(([k,v])=>{const p=k.split("|");return [p[0],+p[1],+p[2],+p[3],+p[4],+p[5],+p[6],+p[7],v[0],+v[1].toFixed(2),+v[2].toFixed(2),+p[8],+p[9],+p[10],+p[11]];});
+  /* история продаж накапливается: новая выгрузка заменяет свои даты, даты вне её периода берутся из прошлого снимка (до 3 лет) */
+  const isD=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
+  const nd=sales.map(r=>r[0]).filter(isD).sort(), n0=nd[0], n1=nd[nd.length-1];
+  let kept=0, k0=null, k1=null;
+  if(prev&&Array.isArray(prev.sales)&&n0){
+    const pl=prev.lists||{}, pS=prev.skus||[], pB=prev.branches||[];
+    const oldest=new Date(Date.parse(n1+"T00:00:00Z")-1095*864e5).toISOString().slice(0,10);
+    const LV=(name,i)=>L(name,str((pl[name]||[])[i]));
+    for(const r of prev.sales){
+      const d=r[0]; if(!isD(d)||(d>=n0&&d<=n1)||d<oldest) continue;
+      const ps=pS[r[2]], bn=pB[r[1]]; if(!ps||bn==null) continue;
+      let si=skuIdx.get(ps[0]); if(si==null){ si=skus.length; skuIdx.set(ps[0],si); skus.push(ps.slice()); }
+      const rb=r[13]>=0&&pl.br?pl.br[r[13]]:ps[2], rn=r[14]>=0&&pl.pn?pl.pn[r[14]]:ps[1];
+      sales.push([d,B(bn),si,LV("st",r[3]),LV("pay",r[4]),LV("src",r[5]),LV("pt",r[6]),LV("c1",r[7]),r[8],r[9],r[10],r[11],r[12]!=null?r[12]:(r[9]>0?1:0),rb!==skus[si][2]?L("br",rb):-1,rn!==skus[si][1]?L("pn",rn):-1]);
+      kept++; if(!k0||d<k0) k0=d; if(!k1||d>k1) k1=d;
+    }
+  }
   const base = st ? {stockRows:st.rows.length} : {stockRows:prev.meta.stockRows,stockDate:prev.meta.stockDate,stockFile:prev.meta.stockFile};
-  return {meta:Object.assign(base,{salesRows:sa.rows.length,hasMarCol,hasSrcCol,badDates},meta),skus,branches:brs,lists,stock,sales};
+  return {meta:Object.assign(base,{salesRows:sa.rows.length,hasMarCol,hasSrcCol,badDates,salesNew:n0?[n0,n1]:null,salesKept:kept,salesKeptRange:kept?[k0,k1]:null},meta),skus,branches:brs,lists,stock,sales};
 }
 
 /* sanity check for snapshots opened from a .json file */

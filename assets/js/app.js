@@ -113,12 +113,13 @@ $("btnApply").addEventListener("click",async()=>{
     const so=salesOnly(), sd=so?S.data.meta.stockDate:($("stockDate").value||todayISO());
     const data= so
       ? PZ.buildCompact(null,S.pending.sales.sh,{salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.data)
-      : PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()});
+      : PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.demo?null:S.data);
+    const md=data.meta, acc = md.salesKept&&md.salesKeptRange&&md.salesNew ? " Продажи в файле: "+fmtD(md.salesNew[0])+"–"+fmtD(md.salesNew[1])+"; из прошлых загрузок сохранены "+fmtD(md.salesKeptRange[0])+"–"+fmtD(md.salesKeptRange[1])+"." : "";
     const h=historyDoc(data);
     const hist=upsertHist(S.demo?[]:S.history,h);
     S.pending={stock:null,sales:null}; $("fnStock").textContent=""; $("fnSales").textContent=""; $("fileStock").value=""; $("fileSales").value="";
-    await commitData(data,hist, so ? "Готово: продажи обновлены — "+data.meta.salesRows.toLocaleString("ru-RU")+" строк; остатки прежние, на "+fmtD(sd)+"."
-      : "Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.",[h]);
+    await commitData(data,hist, (so ? "Готово: продажи обновлены — "+data.meta.salesRows.toLocaleString("ru-RU")+" строк; остатки прежние, на "+fmtD(sd)+"."
+      : "Готово: сток на "+fmtD(sd)+", "+data.meta.stockRows.toLocaleString("ru-RU")+" строк остатков и "+data.meta.salesRows.toLocaleString("ru-RU")+" строк продаж.")+acc,[h]);
   }catch(e){
     msg("Не удалось обновить: "+((e&&e.message)||String(e)),"err");
   } finally { updateApply(); }
