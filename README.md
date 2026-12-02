@@ -145,5 +145,5 @@ python3 -m http.server 8000   # или: npx serve .
 ## Лицензии сторонних библиотек
 
 - Chart.js — MIT, см. `assets/vendor/chart.js.LICENSE.md`.
-- SheetJS Community Edition — Apache-2.0, см. `assets/vendor/xlsx.LICENSE`.
+- SheetJS Community Edition 0.20.3 (`assets/vendor/xlsx-0.20.3.full.min.js`, официальная сборка с cdn.sheetjs.com) — Apache-2.0, см. `assets/vendor/xlsx.LICENSE`.
 - supabase-js 2.118.0 — MIT. Подключается с cdn.jsdelivr.net с проверкой целостности (SRI) и только в режиме общей базы.
