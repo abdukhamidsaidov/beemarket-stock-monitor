@@ -58,7 +58,7 @@ let xlsxP=null;
 function loadXLSX(){
   if(window.XLSX) return Promise.resolve(window.XLSX);
   if(!xlsxP) xlsxP=new Promise((res,rej)=>{
-    const s=document.createElement("script"); s.src="assets/vendor/xlsx.full.min.js"; s.async=true;
+    const s=document.createElement("script"); s.src="assets/vendor/xlsx-0.20.3.full.min.js"; s.async=true;
     s.onload=()=>window.XLSX?res(window.XLSX):rej(new Error("модуль чтения Excel не инициализировался"));
     s.onerror=()=>{ xlsxP=null; rej(new Error("не удалось загрузить модуль чтения Excel — проверьте интернет")); };
     document.head.append(s);

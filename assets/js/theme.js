@@ -3,6 +3,13 @@
    Выбор хранится в этом браузере (localStorage «bm-theme»); без выбора — как в системе. */
 (function(){
 "use strict";
+/* защита от встраивания сайта в чужую страницу (clickjacking): GitHub Pages не позволяет задать заголовок
+   frame-ancestors, поэтому внутри чужого фрейма страница прячется и пытается открыться в полном окне */
+if(window.top!==window.self){
+  document.documentElement.style.display="none";
+  try{ window.top.location.replace(window.location.href); }catch(e){}
+  return;
+}
 var KEY="bm-theme";
 var THEMES=[
   {id:"auto",    name:"Как в системе", note:"светлая или тёмная — как в Windows и Chrome", sw:null},
