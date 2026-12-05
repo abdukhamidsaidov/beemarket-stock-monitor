@@ -41,18 +41,19 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.5.1">
+<link rel="stylesheet" href="assets/css/styles.css?v=1.6.0">
 <!-- тема ставится до отрисовки страницы (без defer), чтобы не было вспышки светлой темы -->
-<script src="assets/js/theme.js?v=1.5.1"></script>
+<script src="assets/js/theme.js?v=1.6.0"></script>
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/config.js?v=1.5.1" defer></script>
-<script src="assets/js/core.js?v=1.5.1" defer></script>
-<script src="assets/js/ui.js?v=1.5.1" defer></script>
-<script src="assets/js/sales.js?v=1.5.1" defer></script>
-<script src="assets/js/cloud.js?v=1.5.1" defer></script>
-<script src="assets/js/app.js?v=1.5.1" defer></script>
+<script src="assets/js/config.js?v=1.6.0" defer></script>
+<script src="assets/js/core.js?v=1.6.0" defer></script>
+<script src="assets/js/ui.js?v=1.6.0" defer></script>
+<script src="assets/js/sales.js?v=1.6.0" defer></script>
+<script src="assets/js/mgmt.js?v=1.6.0" defer></script>
+<script src="assets/js/cloud.js?v=1.6.0" defer></script>
+<script src="assets/js/app.js?v=1.6.0" defer></script>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
@@ -72,6 +73,7 @@
   <nav class="tabs" role="tablist" id="tabs" aria-label="Разделы дашборда">
     <button type="button" role="tab" id="t-overview" aria-controls="v-overview" data-v="overview" aria-selected="true">Обзор</button>
     <button type="button" role="tab" id="t-revenue" aria-controls="v-revenue" data-v="revenue" aria-selected="false">Продажи</button>
+    <button type="button" role="tab" id="t-mgmt" aria-controls="v-mgmt" data-v="mgmt" aria-selected="false">Управление</button>
     <button type="button" role="tab" id="t-aging" aria-controls="v-aging" data-v="aging" aria-selected="false">Залежавшиеся</button>
     <button type="button" role="tab" id="t-matrix" aria-controls="v-matrix" data-v="matrix" aria-selected="false">Матрица и бренды</button>
     <button type="button" role="tab" id="t-coverage" aria-controls="v-coverage" data-v="coverage" aria-selected="false">Покрытие</button>
@@ -139,6 +141,14 @@
     <div class="revctl" id="revCtl"></div>
     <p class="small muted" id="revNote"></p>
     <div id="revBody"></div>
+  </section>
+
+  <section class="view" id="v-mgmt" role="tabpanel" aria-labelledby="t-mgmt">
+    <div class="grid kpis" id="kpiMg"></div>
+    <div class="revbar"><div class="chips seg" id="mgTabs" role="group" aria-label="Управленческая аналитика"></div></div>
+    <div class="revctl" id="mgCtl"></div>
+    <p class="small muted" id="mgNote"></p>
+    <div id="mgBody"></div>
   </section>
 
   <section class="view" id="v-aging" role="tabpanel" aria-labelledby="t-aging">
@@ -281,7 +291,7 @@
 
 <footer class="foot"><div class="wrap">
   <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.5.1</span>
+  <span>v1.6.0</span>
 </div></footer>
 </body>
 </html>
