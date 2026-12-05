@@ -355,7 +355,7 @@ function renderAll(){
 }
 /* фильтр «Склад» (онлайн/офлайн-склад) относится к стоку; в «Продажах» свои 5 каналов, поэтому там он скрыт */
 function filterNote(){
-  const rev=S.tab==="revenue";
+  const rev=S.tab==="revenue"||S.tab==="mgmt";
   const f=[S.filt.cat,S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":""].filter(Boolean);
   $("filterNote").textContent=f.length?"Фильтр: "+f.join(" · "):"";
 }
@@ -367,7 +367,7 @@ function selectTab(v,opts={}){
   [...$("tabs").children].forEach(x=>{ const on=x.dataset.v===v; x.setAttribute("aria-selected",String(on)); x.tabIndex=on?0:-1; if(on&&opts.scroll!==false) centerTab(x); });
   document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   $("filters").hidden=v==="settings";
-  const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"; filterNote();
+  const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"||v==="mgmt"; filterNote();
   if(v==="settings") window.BM.parse.loadXLSX().catch(()=>{}); // подгружаем модуль Excel заранее, пока пользователь выбирает файлы
   if(v==="actions") S.actionsAt=0; // при каждом открытии «Действий» подтягиваем свежие отметки коллег
   renderView(v);
