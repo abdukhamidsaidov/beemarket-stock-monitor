@@ -74,7 +74,7 @@ function base(){
       : m==="оплата онлайн через beepul" ? "Beepul" : ch==="B2B" ? "B2B" : CASH.has(m) ? "Касса" : CHX;
     const sk=D.skus[r[2]], brand=r[13]>=0&&lBr[r[13]]!=null?lBr[r[13]]:sk[2], pn=r[14]>=0&&lPn[r[14]]!=null?lPn[r[14]]:sk[1];
     if(F.brand&&(kb.has(brand)?brand:"Others")!==F.brand) continue;     // фильтр «Бренд» в шапке — по бренду строки
-    rows.push({d,w:weekOf(d).k,m:d.slice(0,7),ch,b6:topM.get(lc(brand))||"Others",br:brand||"(без бренда)",pn,v:r[9],q:r[8],mar:r[11]?r[10]:0,mrev:r[11]?r[9]:0,ty,bn:/alif|tbc/.test(m)});
+    rows.push({d,w:weekOf(d).k,m:d.slice(0,7),ch,b6:topM.get(lc(brand))||"Others",br:brand||"(без бренда)",pn,s:r[2],c:sk[3]||"(без категории)",v:r[9],q:r[8],mar:r[11]?r[10]:0,mrev:r[11]?r[9]:0,ty,bn:/alif|tbc/.test(m)});
     if(!d0||d<d0) d0=d; if(d>d1) d1=d;
   }
   // непрерывный ряд недель и месяцев от первой до последней даты
@@ -382,15 +382,15 @@ function planCell(td,v){ if(v==null){ td.textContent="—"; return; } td.textCon
 function planEditor(host){
   if(!editor()) return;
   const years=[...new Set(C.months.map(m=>m.slice(0,4)))]; const y=years[years.length-1];
-  const P=S.params.salesPlans||{}, cols=["total",...C.top];
+  const P=S.params.salesPlans||{}, cols=["total",...C.top,...CH.map(c=>"ch:"+c)];
   const wrap=el("details",{class:"card mt12 plan-ed"}); wrap.append(el("summary",{text:"План продаж на "+y+" год — редактировать"}));
-  wrap.append(el("p",{class:"note",text:"В млн сум. Можно вставить колонку прямо из Excel (Ctrl+V в первую ячейку) — числа больше миллиона считаются суммами в сумах и переводятся в млн. Пустая ячейка — плана нет. "+(cloudOn()?"План увидят все пользователи.":"План сохранится в этом браузере.")}));
+  wrap.append(el("p",{class:"note",text:"В млн сум. Итого, бренды и каналы — независимые цели (каналы нужны для прогноза в «Управлении»). Можно вставить колонку прямо из Excel (Ctrl+V в первую ячейку) — числа больше миллиона считаются суммами в сумах и переводятся в млн. Пустая ячейка — плана нет. "+(cloudOn()?"План увидят все пользователи.":"План сохранится в этом браузере.")}));
   const tb=el("div",{class:"tablebox"}), t=el("table",{class:"plan"}), hr=el("tr");
-  hr.append(el("th",{class:"l",text:"Месяц"})); cols.forEach(c=>hr.append(el("th",{class:"n",text:c==="total"?"Итого":c}))); const hd=el("thead"); hd.append(hr); t.append(hd);
+  hr.append(el("th",{class:"l",text:"Месяц"})); cols.forEach(c=>hr.append(el("th",{class:"n"+(c==="ch:Offline"?" grp":""),text:c==="total"?"Итого":c.startsWith("ch:")?c.slice(3):c,title:c.startsWith("ch:")?"Канал "+c.slice(3):c==="total"?"План месяца":"Бренд "+c}))); const hd=el("thead"); hd.append(hr); t.append(hd);
   const body=el("tbody");
   for(let m=1;m<=12;m++){ const mk=y+"-"+String(m).padStart(2,"0"), tr=el("tr"); tr.append(el("td",{class:"l",text:MON_FULL[m-1]}));
-    cols.forEach((c,j)=>{ const v=c==="total"?(P[mk]||{}).total:((P[mk]||{}).brands||{})[c]; const i=el("input",{type:"text",inputmode:"decimal","data-mk":mk,"data-c":c,"data-r":String(m-1),"data-j":String(j),"aria-label":"План "+MON_FULL[m-1]+" — "+(c==="total"?"итого":c)});
-      i.value=v>0?String(+(v/1e6).toFixed(3)).replace(".",","):""; const td=el("td",{class:"n"}); td.append(i); tr.append(td); });
+    cols.forEach((c,j)=>{ const v=c==="total"?(P[mk]||{}).total:c.startsWith("ch:")?((P[mk]||{}).channels||{})[c.slice(3)]:((P[mk]||{}).brands||{})[c]; const i=el("input",{type:"text",inputmode:"decimal","data-mk":mk,"data-c":c,"data-r":String(m-1),"data-j":String(j),"aria-label":"План "+MON_FULL[m-1]+" — "+(c==="total"?"итого":c.startsWith("ch:")?"канал "+c.slice(3):c)});
+      i.value=v>0?String(+(v/1e6).toFixed(3)).replace(".",","):""; const td=el("td",{class:"n"+(c==="ch:Offline"?" grp":"")}); td.append(i); tr.append(td); });
     body.append(tr); }
   t.append(body); tb.append(t); wrap.append(tb);
   // вставка блока из Excel: строки — месяцы, столбцы — колонки сетки
@@ -401,9 +401,10 @@ function planEditor(host){
   save.onclick=async()=>{
     const np=JSON.parse(JSON.stringify(S.params.salesPlans||{}));
     t.querySelectorAll("input[data-mk]").forEach(i=>{ const mk=i.dataset.mk, c=i.dataset.c; let v=toNum(i.value); if(v!=null&&v<1e6) v=v*1e6; // млн → сум
-      const o=np[mk]||(np[mk]={}); if(c==="total"){ if(v>0) o.total=Math.round(v); else delete o.total; } else { o.brands=o.brands||{}; if(v>0) o.brands[c]=Math.round(v); else delete o.brands[c]; if(!Object.keys(o.brands).length) delete o.brands; }
+      const o=np[mk]||(np[mk]={}); if(c==="total"){ if(v>0) o.total=Math.round(v); else delete o.total; }
+      else if(c.startsWith("ch:")){ const k=c.slice(3); o.channels=o.channels||{}; if(v>0) o.channels[k]=Math.round(v); else delete o.channels[k]; if(!Object.keys(o.channels).length) delete o.channels; } else { o.brands=o.brands||{}; if(v>0) o.brands[c]=Math.round(v); else delete o.brands[c]; if(!Object.keys(o.brands).length) delete o.brands; }
       if(!Object.keys(o).length) delete np[mk]; });
-    S.params.salesPlans=np; save.disabled=true; const ok=await persist(note); save.disabled=false; if(ok!==false){ const keep=note.textContent; renderRevenue(); const n=document.querySelector(".plan-ed"); if(n){ n.open=true; const s=n.querySelector(".toolbar .small"); if(s) s.textContent=keep; } } };
+    S.params.salesPlans=np; save.disabled=true; const ok=await persist(note); save.disabled=false; if(ok!==false){ const keep=note.textContent; UI.rerender(); const n=document.querySelector(".view.on .plan-ed"); if(n){ n.open=true; const s=n.querySelector(".toolbar .small"); if(s) s.textContent=keep; } } };
   bar.append(save,note); wrap.append(bar); host.append(wrap);
 }
 
@@ -476,5 +477,5 @@ async function exportXlsx(btn){
 const xb=$("btnRevXlsx"); if(xb) xb.addEventListener("click",e=>exportXlsx(e.currentTarget)); // null — если закэширована старая страница
 
 UI.register("revenue",renderRevenue);
-BM.sales={base,weekOf,byWeek:(...a)=>{ base(); return byWeek(...a); },byMonth:(...a)=>{ base(); return byMonth(...a); }};
+BM.sales={base,weekOf,CH,CHX,MON,MON_FULL,daysIn,chColor,brColor,planEditor:h=>{ base(); planEditor(h); },byWeek:(...a)=>{ base(); return byWeek(...a); },byMonth:(...a)=>{ base(); return byMonth(...a); }};
 })();
