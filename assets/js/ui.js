@@ -457,7 +457,7 @@ function fillFilters(){
   const cats=[...new Set(S.data.skus.map(s=>s[3]))].filter(Boolean).sort((a,b)=>a.localeCompare(b,"ru"));
   const fc=$("fCat"), cur=fc.value; fc.length=1; cats.forEach(c=>fc.append(el("option",{value:c,text:c}))); fc.value=cats.includes(cur)?cur:"";
   const fb=$("fBrand"), cb=fb.value, bl=[...S.params.keyBrands,"Others"]; fb.length=1; bl.forEach(b=>fb.append(el("option",{value:b,text:b}))); fb.value=bl.includes(cb)?cb:"";
-  S.filt={cat:fc.value,brand:fb.value,chan:$("fChan").value};
+  S.filt=Object.assign({},S.filt,{cat:fc.value,brand:fb.value,chan:$("fChan").value});
 }
 function renderAll(){
   if(!S.data){ M=null; return; }
@@ -466,15 +466,44 @@ function renderAll(){
   if(S.demo) st.append(el("span",{class:"demo",text:"ДЕМО"}));
   const upd=md.uploadedAt&&!isNaN(new Date(md.uploadedAt)) ? " · обновлено "+new Date(md.uploadedAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
   const win = M.fullFrom && M.dFrom!==M.fullFrom;
-  st.append("Сток на "+fmtD(md.stockDate)+" · продажи "+fmtD(M.fullFrom)+"–"+fmtD(M.dTo)+(win?" · покрытие по последним "+M.days+" дн.":" ("+M.days+" дн.)")+upd);
-  filterNote();
+  st.append("Сток на "+fmtD(md.stockDate)+" · продажи "+fmtD(M.fullFrom)+"–"+fmtD(M.dataTo)+
+    (M.custom?" · период анализа "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)+" ("+M.days+" дн.)":win?" · покрытие по последним "+M.days+" дн.":" ("+M.days+" дн.)")+upd);
+  syncPeriod(); filterNote();
   renderView(S.tab); renderHistory();
 }
 /* фильтр «Склад» (онлайн/офлайн-склад) относится к стоку; в «Продажах» свои 5 каналов, поэтому там он скрыт */
 function filterNote(){
   const rev=S.tab==="revenue"||S.tab==="mgmt";
-  const f=[S.filt.cat,S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":""].filter(Boolean);
+  const f=[S.filt.cat,S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":"",rev||!M||!M.custom?"":"период "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)].filter(Boolean);
   $("filterNote").textContent=f.length?"Фильтр: "+f.join(" · "):"";
+}
+/* ---------- фильтр «Период»: даты продаж для покрытия, неликвида, маржи и оплат ----------
+   Пресеты считаются от последней даты продаж в данных (а не от сегодняшнего дня). */
+const isoD=t=>new Date(t).toISOString().slice(0,10), dayMs=864e5, tUTC=d=>Date.parse(d+"T00:00:00Z");
+function presetRange(k){
+  const end=M&&M.dataTo, start=M&&M.fullFrom; if(!end) return null;
+  const y=+end.slice(0,4), m=+end.slice(5,7);
+  const r={ "7":[isoD(tUTC(end)-6*dayMs),end], mtd:[end.slice(0,8)+"01",end],
+    prev:[isoD(Date.UTC(y,m-2,1)),isoD(Date.UTC(y,m-1,0))], qtd:[isoD(Date.UTC(y,Math.floor((m-1)/3)*3,1)),end],
+    ytd:[y+"-01-01",end], all:[start,end] }[k];
+  return r||null;
+}
+function syncPeriod(){
+  const f=$("fFrom"), t=$("fTo"), p=$("fPer"); if(!f||!M) return;
+  [f,t].forEach(i=>{ i.min=M.fullFrom||""; i.max=M.dataTo||""; });
+  f.value=M.dFrom||""; t.value=M.dTo||"";
+  const d=p.querySelector('option[value=""]'); if(d) d.textContent=M.defFrom&&M.defFrom!==M.fullFrom?"Последние "+(Math.round((tUTC(M.dataTo)-tUTC(M.defFrom))/dayMs)+1)+" дн.":"Весь период данных";
+  if(!S.filt.from&&!S.filt.to) p.value=""; else if(!p.value) p.value="custom";
+}
+function setPeriod(from,to){ S.filt=Object.assign({},S.filt,{from:from||"",to:to||""}); renderAll(); }
+if($("fPer")){
+  $("fPer").addEventListener("change",e=>{ const k=e.target.value;
+    if(!k){ setPeriod("",""); return; } if(k==="custom"){ $("fFrom").focus(); return; }
+    const r=presetRange(k); if(r) setPeriod(r[0],r[1]); });
+  ["fFrom","fTo"].forEach(id=>$(id).addEventListener("change",()=>{
+    let a=$("fFrom").value, b=$("fTo").value; if(!a&&!b){ $("fPer").value=""; setPeriod("",""); return; }
+    if(a&&b&&a>b){ const x=a; a=b; b=x; }
+    $("fPer").value="custom"; setPeriod(a,b); }));
 }
 const VIEWS={overview:renderOverview,aging:renderAging,matrix:renderMatrix,coverage:renderCoverage,branches:renderBranches,sales:renderSales,actions:renderActions,settings:()=>{}};
 function renderView(v){ if(!M||!VIEWS[v]) return; try{ VIEWS[v](); }catch(e){ console.error("Ошибка отрисовки «"+v+"»:",e); } }
@@ -484,7 +513,8 @@ function selectTab(v,opts={}){
   [...$("tabs").children].forEach(x=>{ const on=x.dataset.v===v; x.setAttribute("aria-selected",String(on)); x.tabIndex=on?0:-1; if(on&&opts.scroll!==false) centerTab(x); });
   document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   $("filters").hidden=v==="settings";
-  const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"||v==="mgmt"; filterNote();
+  const fw=$("fChanWrap"); if(fw) fw.hidden=v==="revenue"||v==="mgmt";
+  const pw=$("fPerWrap"); if(pw) pw.hidden=v==="revenue"||v==="mgmt"; filterNote();
   if(v==="settings") window.BM.parse.loadXLSX().catch(()=>{}); // подгружаем модуль Excel заранее, пока пользователь выбирает файлы
   if(v==="actions") S.actionsAt=0; // при каждом открытии «Действий» подтягиваем свежие отметки коллег
   renderView(v);
@@ -496,7 +526,7 @@ $("tabs").addEventListener("keydown",e=>{ // стрелки ←/→ по вкл�
   const bs=[...$("tabs").children], i=bs.findIndex(b=>b.dataset.v===S.tab), j=(i+(e.key==="ArrowRight"?1:-1)+bs.length)%bs.length;
   e.preventDefault(); selectTab(bs[j].dataset.v); bs[j].focus();
 });
-["fCat","fBrand","fChan"].forEach(id=>$(id).addEventListener("change",()=>{S.filt={cat:$("fCat").value,brand:$("fBrand").value,chan:$("fChan").value};renderAll();}));
+["fCat","fBrand","fChan"].forEach(id=>$(id).addEventListener("change",()=>{S.filt=Object.assign({},S.filt,{cat:$("fCat").value,brand:$("fBrand").value,chan:$("fChan").value});renderAll();}));
 /* мобильная шапка: высота «сворачиваемой» части и подсказки, что вкладки прокручиваются */
 const hdr=document.querySelector("header.top"), nav=$("tabs");
 function centerTab(b){ const n=nav.getBoundingClientRect(), r=b.getBoundingClientRect(); nav.scrollLeft+= (r.left+r.width/2)-(n.left+n.width/2); }

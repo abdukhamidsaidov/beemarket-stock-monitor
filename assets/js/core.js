@@ -18,7 +18,7 @@ const DEF = {
 };
 const MATRIX = ["NEW","Active","EOL_Active","EOL_Clearance","OLD","Без матрицы"];
 const STATUS = ["Норма","Излишек","Дефицит","OOS","NEW без продаж","Dead stock"];
-const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:false, filt:{cat:"",brand:"",chan:""}, pending:{stock:null,sales:null}, tab:"overview", actions:[], actionsAt:0 };
+const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:false, filt:{cat:"",brand:"",chan:"",from:"",to:""}, pending:{stock:null,sales:null}, tab:"overview", actions:[], actionsAt:0 };
 
 /* ================= роли и права (общая база) =================
    Права проверяет база (RLS, supabase/setup.sql) — здесь только то, что показывать в интерфейсе.
@@ -184,11 +184,15 @@ function compute(){
   // dates: покрытие и неликвид — по последним covDays дням выгрузки (длинная выгрузка за год иначе «размывает» текущий спрос)
   const counted0 = D.sales.filter(r=>stOK.has(D.lists.st[r[3]]));
   const dates = counted0.map(r=>r[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-  const fullFrom = dates[0]||null, dTo = dates[dates.length-1]||null;
+  const fullFrom = dates[0]||null, dataTo = dates[dates.length-1]||null;
   const win = Math.max(0, Math.round(Number(P.covDays)||0));
-  const cut0 = (dTo&&win) ? new Date(new Date(dTo+"T00:00:00Z").getTime()-(win-1)*864e5).toISOString().slice(0,10) : null;
-  const dFrom = cut0 && fullFrom && cut0>fullFrom ? cut0 : fullFrom;
-  const counted = dFrom && dFrom!==fullFrom ? counted0.filter(r=>r[0]>=dFrom) : counted0;
+  const cut0 = (dataTo&&win) ? new Date(new Date(dataTo+"T00:00:00Z").getTime()-(win-1)*864e5).toISOString().slice(0,10) : null;
+  /* период анализа: по умолчанию последние covDays дней выгрузки; фильтр «Период» (S.filt.from/to) задаёт его вручную, в пределах данных */
+  const isD = x => /^\d{4}-\d{2}-\d{2}$/.test(x||"");
+  const custom = !!(fullFrom && (isD(F.from)||isD(F.to)));
+  let dFrom = cut0 && fullFrom && cut0>fullFrom ? cut0 : fullFrom, dTo = dataTo;
+  if(custom){ dFrom = isD(F.from)&&F.from>fullFrom ? F.from : fullFrom; dTo = isD(F.to)&&F.to<dataTo ? F.to : dataTo; if(dFrom>dataTo) dFrom=dataTo; if(dTo<dFrom) dTo=dFrom; }
+  const counted = dFrom && (dFrom!==fullFrom||dTo!==dataTo) ? counted0.filter(r=>r[0]>=dFrom&&r[0]<=dTo) : counted0;
   const days = dFrom ? Math.round((new Date(dTo)-new Date(dFrom))/864e5)+1 : 30;
   // avg unit cost per sku from full stock (for sales lacking Разница)
   const ucQ=new Float64Array(D.skus.length), ucC=new Float64Array(D.skus.length);
@@ -268,7 +272,7 @@ function compute(){
     ["Колонка «Разница» в продажах", D.meta.hasMarCol!==false?"есть":"нет — себестоимость из остатков", D.meta.hasMarCol===false?"warn":"ok"],
     ["Колонка «Источник продажи» (каналы МП и суперапп)", D.meta.hasSrcCol===false?"нет — МП и Хамби не определятся":"есть", D.meta.hasSrcCol===false?"warn":"ok"],
     ["Продажи с суммой 0 — не входят в раздел «Продажи», строк", sum(D.sales.filter(r=>r[12]===0),r=>r[8]), null],
-    ["Период покрытия и неликвида", fullFrom&&dFrom!==fullFrom ? "последние "+days+" дн. из "+(Math.round((new Date(dTo)-new Date(fullFrom))/864e5)+1) : "весь период выгрузки", null],
+    ["Период покрытия и неликвида", custom ? "выбран вручную: "+fmtD(dFrom)+"–"+fmtD(dTo)+", "+days+" дн." : fullFrom&&dFrom!==fullFrom ? "последние "+days+" дн. из "+(Math.round((new Date(dataTo)-new Date(fullFrom))/864e5)+1) : "весь период выгрузки", null],
     ["Выручка с себестоимостью из ERP", fmtP(T.srcErp), T.srcErp>0.99?"ok":"warn"],
     ["Продажи с нераспознанной датой, строк", D.meta.badDates||0, D.meta.badDates?"warn":"ok"],
     ["Продажи в неучтённых статусах, шт", sum(D.sales.filter(r=>!stOK.has(D.lists.st[r[3]])),r=>r[8]), null],
@@ -278,7 +282,7 @@ function compute(){
     ["SKU, проданные ниже себестоимости", T.lossN, T.lossN?"warn":"ok"],
     ["Резервная доля COGS (если нет ни «Разницы», ни остатка)", fmtP(fb), null]
   ];
-  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,QC,m30,rows:fs,cogsOf};
+  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,dataTo,custom,defFrom:cut0&&fullFrom&&cut0>fullFrom?cut0:fullFrom,QC,m30,rows:fs,cogsOf};
 }
 
 window.BM = { S, DEF, MATRIX, STATUS, ROLES, can,

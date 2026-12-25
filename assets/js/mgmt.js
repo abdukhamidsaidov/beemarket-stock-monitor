@@ -37,7 +37,7 @@ function pick(label,id,opts,get,set){ const w=el("label",{class:"ctl",for:id}); 
   s.onchange=()=>{ set(s.value); render(); }; w.append(s); return w; }
 function alertBox(kind,text){ return el("div",{class:"msg "+kind+" mg-alert",role:"status",text}); }
 /* модель стока без фильтра «Склад» (раздел «Управление» смотрит на компанию целиком в пределах фильтров категории и бренда) */
-function stockModel(){ const f=S.filt; S.filt=Object.assign({},f,{chan:""}); try{ return BM.compute(); } finally{ S.filt=f; } }
+function stockModel(){ const f=S.filt; S.filt=Object.assign({},f,{chan:"",from:"",to:""}); try{ return BM.compute(); } finally{ S.filt=f; } }
 
 /* ================= ПРОГНОЗ МЕСЯЦА =================
    Индекс дня недели: средняя выручка по каждому дню недели за последние 8 недель данных, делённая на среднее по 7 дням
