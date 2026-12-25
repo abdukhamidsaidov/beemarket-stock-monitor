@@ -412,3 +412,13 @@ th.grp,td.grp{border-left:2px solid var(--line)}
 .skulink{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .skulink:hover{color:var(--info);text-decoration-style:solid}
 @media (max-width:640px){ .kpi .more{font-size:11px} .drill-table{max-height:none} #drillDlg{width:calc(100vw - 12px)} .drill-box{padding:14px 12px} }
+
+/* ---------- фильтр «Период» (v1.6.3) ---------- */
+.fper{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.fper[hidden]{display:none}
+.fper input[type=date]{min-width:0}
+@media (max-width:640px){
+  .fper{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 8px}
+  .fper > label:first-child{grid-column:1/-1}
+  .fper input[type=date]{width:100%;padding:6px 4px}
+}
