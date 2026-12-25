@@ -83,6 +83,16 @@ create table if not exists public.bm_actions (
 );
 create index if not exists bm_actions_sku_idx on public.bm_actions (sku, id desc);
 
+-- постоянные расходы филиалов по месяцам для P&L филиалов (аренда, ФОТ и прочее одной суммой) — видят только admin и analyst
+create table if not exists public.bm_costs (
+  month      text not null check (month ~ '^[0-9]{4}-[0-9]{2}$'),
+  branch     text not null check (char_length(branch) between 1 and 200),
+  fixed      numeric not null check (fixed >= 0 and fixed < 1e15),
+  updated_at timestamptz not null default now(),
+  updated_by text not null default lower(coalesce(auth.jwt() ->> 'email', '')),
+  primary key (month, branch)
+);
+
 -- ---------- роль и область текущего пользователя ----------
 -- security definer: функции читают bm_members в обход RLS, иначе политики зациклятся
 create or replace function public.bm_role()
@@ -272,13 +282,14 @@ alter table public.bm_snapshots enable row level security;
 alter table public.bm_history   enable row level security;
 alter table public.bm_settings  enable row level security;
 alter table public.bm_actions   enable row level security;
+alter table public.bm_costs     enable row level security;
 
 -- пересоздаём политики, чтобы повторный запуск не падал
 do $$
 declare r record;
 begin
   for r in select policyname, tablename from pg_policies
-           where schemaname = 'public' and tablename in ('bm_members','bm_snapshots','bm_history','bm_settings','bm_actions')
+           where schemaname = 'public' and tablename in ('bm_members','bm_snapshots','bm_history','bm_settings','bm_actions','bm_costs')
   loop
     execute format('drop policy %I on public.%I', r.policyname, r.tablename);
   end loop;
@@ -320,12 +331,16 @@ create policy bm_actions_insert on public.bm_actions for insert to authenticated
 create policy bm_actions_delete on public.bm_actions for delete to authenticated
   using (public.bm_role() = 'admin');
 
+-- расходы филиалов (ФОТ, аренда): только администратор и аналитик
+create policy bm_costs_all on public.bm_costs for all to authenticated
+  using (public.bm_role() in ('admin','analyst')) with check (public.bm_role() in ('admin','analyst'));
+
 -- ---------- права для API ----------
 -- аноним (без входа) не получает доступа ни к чему; вошедшим — только нужные операции
 -- (по умолчанию Supabase выдаёт ещё TRUNCATE/TRIGGER/REFERENCES — убираем: TRUNCATE не подчиняется RLS)
-revoke all on public.bm_members, public.bm_snapshots, public.bm_history, public.bm_settings, public.bm_actions from anon, authenticated;
+revoke all on public.bm_members, public.bm_snapshots, public.bm_history, public.bm_settings, public.bm_actions, public.bm_costs from anon, authenticated;
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.bm_members, public.bm_history, public.bm_settings to authenticated;
+grant select, insert, update, delete on public.bm_members, public.bm_history, public.bm_settings, public.bm_costs to authenticated;
 grant select, insert, delete on public.bm_snapshots, public.bm_actions to authenticated;
 
 revoke execute on function public.bm_role(), public.bm_can_see(text, text), public.bm_snapshot(),
