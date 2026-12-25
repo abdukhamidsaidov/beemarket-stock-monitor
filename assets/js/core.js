@@ -24,10 +24,10 @@ const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:
    Права проверяет база (RLS, supabase/setup.sql) — здесь только то, что показывать в интерфейсе.
    upload — загрузка выгрузок ERP и снимков; params — параметры, планы, комментарии к неделям;
    export — скачивание Excel и снимка; act — отметки решений во «Действиях»; members — сотрудники;
-   company — итоги по всей компании (история загрузок, планы) */
+   company — итоги по всей компании (история загрузок, планы); pnl — P&L филиалов (расходы, ФОТ, аренда) */
 const ROLES = {
-  admin:  {name:"Администратор",         short:"админ",         caps:["upload","params","export","act","members","company"]},
-  analyst:{name:"Аналитик",              short:"аналитик",      caps:["upload","params","export","act","company"]},
+  admin:  {name:"Администратор",         short:"админ",         caps:["upload","params","export","act","members","company","pnl"]},
+  analyst:{name:"Аналитик",              short:"аналитик",      caps:["upload","params","export","act","company","pnl"]},
   manager:{name:"Менеджер",              short:"менеджер",      caps:["export","company"]},
   catman: {name:"Категорийный менеджер", short:"кат. менеджер", caps:["export","act"]},
   viewer: {name:"Наблюдатель",           short:"наблюдатель",   caps:["company"]}

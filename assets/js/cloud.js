@@ -74,6 +74,15 @@ cloud.loadActions=async()=>{
   try{ return await q(cloud.sb.from("bm_actions").select("id,created_at,created_by,sku,decision,comment,sku_name,brand,cat").order("id",{ascending:false}).limit(5000)); }
   catch(e){ if(/bm_actions|PGRST205|42P01|schema cache/i.test(((e&&e.message)||"")+" "+((e&&e.code)||""))){ cloud.actionsOn=false; return []; } throw e; }
 };
+/* расходы филиалов для P&L — таблица bm_costs, читать и писать могут только администратор и аналитик */
+cloud.loadCosts=async()=>{
+  try{ return await q(cloud.sb.from("bm_costs").select("month,branch,fixed,updated_at,updated_by").order("month")); }
+  catch(e){ if(/bm_costs|PGRST205|42P01|schema cache/i.test(((e&&e.message)||"")+" "+((e&&e.code)||""))) return null; throw e; }
+};
+cloud.saveCosts=async(month,rows)=>{
+  await q(cloud.sb.from("bm_costs").delete().eq("month",month));
+  if(rows.length) await q(cloud.sb.from("bm_costs").insert(rows.map(r=>({month,branch:r.branch,fixed:r.fixed}))));
+};
 cloud.addAction=(sku,decision,comment)=>q(cloud.sb.from("bm_actions").insert({sku,decision,comment:comment||null}));
 cloud.delAction=id=>q(cloud.sb.from("bm_actions").delete().eq("id",id));
 cloud.setScope=(email,cats,brands)=>q(cloud.sb.from("bm_members").update({cats,brands}).eq("email",email));

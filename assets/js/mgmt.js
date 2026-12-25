@@ -9,9 +9,10 @@
 "use strict";
 const BM=window.BM, S=BM.S, UI=BM.UI, SL=BM.sales, {el,$,sum,css,fmtM,fmtI,fmtP,fmtD,fmt1,toNum}=BM.H;
 const MONF=SL.MON_FULL, Z80=1.2816;                       // квантиль нормального распределения для 80%-го интервала
-const SUBS=[["summary","Сводка недели"],["plan","План и прогноз"],["pvm","Факторы выручки"],["md","Симулятор уценки"]];
+const SUBS0=[["summary","Сводка недели"],["plan","План и прогноз"],["pvm","Факторы выручки"],["md","Симулятор уценки"],["pnl","P&L филиалов"]];
+const SUBS=()=>SUBS0.filter(([k])=>k!=="pnl"||BM.can("pnl"));      // P&L филиалов — только администратор и аналитик
 let sub="summary";
-try{ const v=localStorage.getItem("bm-mtab"); if(SUBS.some(([k])=>k===v)) sub=v; }catch(_){}
+try{ const v=localStorage.getItem("bm-mtab"); if(SUBS0.some(([k])=>k===v)) sub=v; }catch(_){}
 
 /* ---------- мелочи ---------- */
 const DAY=864e5, tms=d=>Date.parse(d+"T00:00:00Z"), iso=t=>new Date(t).toISOString().slice(0,10);
@@ -418,16 +419,177 @@ function vMD(host){
   host.append(det);
 }
 
+
+/* ================= 5. P&L ФИЛИАЛОВ («четыре стены») =================
+   Выручка и валовая маржа филиала — из продаж ERP (по «Названию филиала»), постоянные расходы — из шаблона,
+   который заполняет бухгалтерия (одна сумма на филиал в месяц: аренда, ФОТ, коммунальные и прочее).
+     Прибыль филиала = валовая маржа − постоянные расходы
+     Точка безубыточности = постоянные расходы ÷ валовая маржа в % выручки
+     Запас прочности = (выручка − точка безубыточности) ÷ выручка
+     Покрытие = валовая маржа ÷ постоянные расходы (≥1 — филиал в плюсе)
+     Экономическая прибыль = прибыль − сток филиала × ставка капитала / 12
+   Неполный месяц: расходы берутся пропорционально дням с данными. Центральные расходы (офис, маркетинг) не распределяются —
+   это прибыль «четырёх стен», вклад филиала в покрытие общих затрат. */
+let pnlMonth="", pnlScope="stores", costs=undefined, costsBusy=false, pnlMsg=null;
+const LSK="bm-costs", cloudOn=()=>!!(BM.cloud&&BM.cloud.enabled);
+async function loadCosts(){ if(cloudOn()) return BM.cloud.loadCosts(); try{ return JSON.parse(localStorage.getItem(LSK)||"[]"); }catch(_){ return []; } }
+async function saveCosts(month,rows){
+  if(cloudOn()) return BM.cloud.saveCosts(month,rows);
+  let all=[]; try{ all=JSON.parse(localStorage.getItem(LSK)||"[]"); }catch(_){}
+  all=all.filter(x=>x.month!==month).concat(rows.map(r=>({month,branch:r.branch,fixed:r.fixed})));
+  try{ localStorage.setItem(LSK,JSON.stringify(all)); }catch(_){ throw new Error("хранилище браузера недоступно"); }
+}
+function fullBase(){ const f=S.filt; S.filt=Object.assign({},f,{cat:"",brand:""}); try{ return SL.base(); } finally{ S.filt=f; } }
+const lcs=x=>String(x==null?"":x).trim().toLowerCase();
+function pnlData(mk){
+  const D=S.data, B=fullBase(), onl=new Set((S.params.salesOnline||[]).map(lcs));
+  const y=+mk.slice(0,4), m=+mk.slice(5,7), dim=SL.daysIn(y,m), last=B.d1.slice(0,7)===mk?+B.d1.slice(8,10):dim, first=B.d0.slice(0,7)===mk?+B.d0.slice(8,10):1;
+  const days=last-first+1, share=days/dim;
+  const cmap=new Map((costs||[]).filter(c=>c.month===mk).map(c=>[lcs(c.branch),+c.fixed]));
+  const st=new Float64Array(D.branches.length); for(const r of D.stock) st[r[0]]+=r[3];
+  const A=D.branches.map((name,i)=>({i,name,type:onl.has(lcs(name))?"Онлайн-склад":"Магазин",rev:0,mar:0,mrev:0,q:0,bn:0,st:st[i]}));
+  for(const r of B.rows){ if(r.m!==mk) continue; const a=A[r.bi]; if(!a) continue; a.rev+=r.v; a.mar+=r.mar; a.mrev+=r.mrev; a.q+=r.q; if(r.bn) a.bn+=r.v; }
+  const rate=(S.params.rate||0)/12;
+  for(const a of A){
+    const f=cmap.get(lcs(a.name)); a.F0=f==null?null:f; a.F=f==null?null:f*share;
+    a.gm = a.mrev>0 ? a.rev*(a.mar/a.mrev) : 0;                      // строки без «Разницы» — по марже филиала
+    a.gmP = a.rev>0 ? a.gm/a.rev : null;
+    a.cap = a.st*rate*share;
+    if(a.F!=null){ a.profit=a.gm-a.F; a.profitP=a.rev>0?a.profit/a.rev:null; a.cover=a.F>0?a.gm/a.F:null;
+      a.be = a.gmP>0 ? a.F/a.gmP : null; a.safety = a.be!=null&&a.rev>0 ? (a.rev-a.be)/a.rev : null; a.econ=a.profit-a.cap; }
+    a.inst=a.rev>0?a.bn/a.rev:null;
+    a.status = a.F==null ? "нет расходов" : a.cover==null ? "без расходов" : a.cover>=1.5 ? "Сильный" : a.cover>=1 ? "В плюсе" : a.cover>=0.7 ? "Около нуля" : "Глубоко в минусе";
+  }
+  return {A:A.filter(a=>a.rev>0||a.F!=null),mk,dim,days,first,last,share,partial:days<dim,unknown:[...cmap.keys()].filter(k=>!D.branches.some(b=>lcs(b)===k))};
+}
+const STC={"Сильный":"s-Норма","В плюсе":"s-Норма","Около нуля":"s-Излишек","Глубоко в минусе":"s-Dead","нет расходов":"","без расходов":""};
+async function downloadTemplate(mk,btn){
+  const old=btn.textContent; btn.disabled=true; btn.textContent="Готовлю шаблон…";
+  try{
+    const X=await BM.parse.loadXLSX(), P=pnlData(mk), wb=X.utils.book_new();
+    const rows=P.A.slice().sort((a,b)=>(a.type===b.type?b.rev-a.rev:a.type==="Магазин"?-1:1));
+    const aoa=[["Месяц","Филиал","Тип","Выручка за месяц, млн (справочно)","Постоянные расходы, сум"],
+      ...rows.map(a=>[mk,a.name,a.type,a.rev?+(a.rev/1e6).toFixed(1):0,a.F0!=null?a.F0:null])];
+    const ws=X.utils.aoa_to_sheet(aoa); ws["!cols"]=[{wch:9},{wch:34},{wch:14},{wch:18},{wch:24}];
+    X.utils.book_append_sheet(wb,ws,"Расходы");
+    const help=X.utils.aoa_to_sheet([["Как заполнить"],["1. В колонке «Постоянные расходы, сум» — все расходы филиала за месяц одной суммой: аренда, ФОТ продавцов с налогами, коммунальные, охрана, связь и прочее."],
+      ["2. Названия филиалов не меняйте — они должны совпадать с ERP. Пустая ячейка — расходов нет, филиал в P&L не попадёт."],
+      ["3. Можно добавить строки за другие месяцы: в колонке «Месяц» формат ГГГГ-ММ, например 2026-10."],
+      ["4. Загрузите файл на сайте: «Управление» → «P&L филиалов» → «Загрузить расходы». Новая загрузка заменяет расходы этих месяцев."]]);
+    help["!cols"]=[{wch:120}]; X.utils.book_append_sheet(wb,help,"Как заполнить");
+    X.writeFile(wb,"beemarket-costs-"+mk+".xlsx");
+  }catch(e){ pnlMsg=["err","Шаблон не собрался: "+(e&&e.message||e)]; render(); }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+function parseMonth(v,def){
+  if(v==null||v==="") return def;
+  if(typeof v==="number"&&v>20000&&v<80000){ const d=new Date(Date.UTC(1899,11,30)+v*864e5); return d.toISOString().slice(0,7); }
+  const s=String(v).trim().toLowerCase(); let m=s.match(/^(\d{4})[-./](\d{1,2})/); if(m) return m[1]+"-"+m[2].padStart(2,"0");
+  m=s.match(/^(\d{1,2})[-./](\d{4})$/); if(m) return m[2]+"-"+m[1].padStart(2,"0");
+  m=s.match(/^\d{1,2}[-./](\d{1,2})[-./](\d{4})/); if(m) return m[2]+"-"+m[1].padStart(2,"0");
+  const i=MONF.findIndex(n=>s.startsWith(n.slice(0,3))); m=s.match(/(\d{4})/); if(i>=0&&m) return m[1]+"-"+String(i+1).padStart(2,"0");
+  return null;
+}
+async function uploadCosts(file){
+  try{
+    const X=await BM.parse.loadXLSX(), wb=X.read(await file.arrayBuffer(),{type:"array"}), ws=wb.Sheets[wb.SheetNames[0]];
+    const aoa=X.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
+    const hi=aoa.findIndex(r=>r&&r.some(c=>/филиал/i.test(String(c||"")))); if(hi<0) throw new Error("не найдена колонка «Филиал»");
+    const H=aoa[hi].map(c=>lcs(c)), iB=H.findIndex(h=>/филиал/.test(h)), iM=H.findIndex(h=>/месяц/.test(h)), iF=H.findIndex(h=>/расход/.test(h));
+    if(iF<0) throw new Error("не найдена колонка «Постоянные расходы»");
+    const names=new Map(S.data.branches.map(b=>[lcs(b),b])), by=new Map(), unknown=new Set(); let bad=0;
+    for(const r of aoa.slice(hi+1)){ if(!r) continue; const b=String(r[iB]==null?"":r[iB]).trim(); if(!b) continue;
+      const f=BM.H.toNum(r[iF]); if(f==null) continue; if(!(f>=0)){ bad++; continue; }
+      const mk=parseMonth(iM>=0?r[iM]:null,pnlMonth); if(!mk){ bad++; continue; }
+      const canon=names.get(lcs(b)); if(!canon){ unknown.add(b); continue; }
+      const a=by.get(mk)||new Map(); a.set(canon,(a.get(canon)||0)+f); by.set(mk,a); }
+    if(!by.size) throw new Error("в файле нет ни одной строки с филиалом из ERP и суммой расходов");
+    for(const [mk,a] of by) await saveCosts(mk,[...a].map(([branch,fixed])=>({branch,fixed:Math.round(fixed)})));
+    const ms=[...by.keys()].sort(); pnlMonth=ms[ms.length-1]; costs=undefined;
+    pnlMsg=["ok","Расходы загружены: "+[...by].map(([mk,a])=>monCap(mk)+" "+mk.slice(0,4)+" — "+a.size+" филиалов").join(", ")+"."+
+      (unknown.size?" Не найдены в ERP и пропущены: "+[...unknown].slice(0,8).join(", ")+(unknown.size>8?" и ещё "+(unknown.size-8):"")+".":"")+(bad?" Строк с ошибкой в месяце или сумме: "+bad+".":"")];
+  }catch(e){ pnlMsg=["err","Не удалось загрузить расходы: "+(cloudOn()?BM.cloud.errText(e):(e&&e.message||e))]; }
+  render();
+}
+function vPNL(host){
+  if(!BM.can("pnl")){ host.append(alertBox("info","P&L филиалов доступен администратору и аналитикам.")); return; }
+  if(costs===undefined){
+    host.append(el("div",{class:"empty",text:"Загружаю расходы филиалов…"}));
+    if(!costsBusy){ costsBusy=true; loadCosts().then(r=>{ costs=r; }).catch(e=>{ costs=[]; pnlMsg=["err","Расходы не загрузились: "+(cloudOn()?BM.cloud.errText(e):e)]; }).finally(()=>{ costsBusy=false; if(sub==="pnl") render(); }); }
+    return;
+  }
+  if(costs===null){ host.append(alertBox("warn","В базе ещё нет таблицы расходов филиалов (bm_costs). Запустите обновлённый supabase/setup.sql в Supabase → SQL Editor, затем обновите страницу.")); return; }
+  const B=fullBase(), ms=B.months, withCosts=[...new Set(costs.map(c=>c.month))].filter(m=>ms.includes(m)).sort();
+  const lastFull=B.d1.slice(8,10)===String(SL.daysIn(+B.d1.slice(0,4),+B.d1.slice(5,7))).padStart(2,"0")?ms[ms.length-1]:(ms[ms.length-2]||ms[ms.length-1]);
+  if(!ms.includes(pnlMonth)) pnlMonth=withCosts.length?withCosts[withCosts.length-1]:lastFull;
+  const ctl=$("mgCtl");
+  ctl.append(pick("Месяц","mgPnlM",ms.slice().reverse().map(m=>[m,monCap(m)+" "+m.slice(0,4)+(withCosts.includes(m)?" · расходы есть":"")]),()=>pnlMonth,v=>pnlMonth=v),
+    seg("Показать",[["stores","Магазины"],["all","Все филиалы и склады"]],()=>pnlScope,v=>pnlScope=v));
+  const tools=el("div",{class:"ctl"}), dl=el("button",{type:"button",class:"btn ghost",text:"Шаблон расходов (Excel)"});
+  dl.onclick=()=>downloadTemplate(pnlMonth,dl);
+  const fi=el("input",{type:"file",id:"mgCostFile",accept:".xlsx,.xls,.csv",class:"sr-only"}), fl=el("label",{class:"btn",for:"mgCostFile",text:"Загрузить расходы"});
+  fi.onchange=()=>{ const f=fi.files[0]; if(f) uploadCosts(f); fi.value=""; };
+  tools.append(dl,fi,fl); ctl.append(tools);
+  if(pnlMsg){ host.append(alertBox(pnlMsg[0],pnlMsg[1])); pnlMsg=null; }
+  const P=pnlData(pnlMonth), list=P.A.filter(a=>pnlScope==="all"||a.type==="Магазин"), wc=list.filter(a=>a.F!=null);
+  if(P.partial) host.append(alertBox("info",monCap(pnlMonth)+": продажи есть за "+P.days+" из "+P.dim+" дн. — расходы и стоимость стока взяты пропорционально ("+fmtP(P.share)+" месячной суммы)."));
+  if(!wc.length){
+    host.append(alertBox("info","Расходы за "+mon(pnlMonth)+" не загружены. Скачайте шаблон — в нём уже все филиалы с выручкой за месяц, — впишите постоянные расходы одной суммой на филиал и загрузите файл."));
+  }
+  if(filtered()) host.append(alertBox("info","P&L считается по всем товарам филиала — фильтры категории и бренда в шапке здесь не действуют."));
+  // плитки
+  const sumF=sum(wc,a=>a.F), sumGM=sum(wc,a=>a.gm), sumRev=sum(wc,a=>a.rev), loss=wc.filter(a=>a.profit<0), be=sumGM>0?sumF/(sumGM/sumRev):null;
+  if(wc.length){
+    const box=el("div",{class:"grid kpis mt12",id:"kpiPnl"}); host.append(box);
+    UI.tiles("kpiPnl",[
+      {lab:"Прибыль филиалов · "+mon(pnlMonth),val:mln(sumGM-sumF),u:"млн",cls:sumGM-sumF>=0?"ok attn":"bad attn",sub:wc.length+" с расходами · маржа "+mln(sumGM)+" − расходы "+mln(sumF)+" млн"},
+      {lab:"В минусе",val:String(loss.length),u:"из "+wc.length,cls:loss.length?"warn":"",sub:loss.length?"суммарный убыток "+mln(sum(loss,a=>a.profit))+" млн":"все филиалы в плюсе"},
+      {lab:"Маржа покрывает расходы",val:sumF>0?(sumGM/sumF).toLocaleString("ru-RU",{maximumFractionDigits:2}):"—",u:"раза",sub:"≥ 1 — сеть в плюсе"},
+      {lab:"Безубыточная выручка",val:mln(be),u:"млн",sub:be?"факт "+mln(sumRev)+" млн · запас прочности "+sp((sumRev-be)/sumRev):""}
+    ]);
+    // график: прибыль по филиалам
+    const srt=wc.slice().sort((a,b)=>b.profit-a.profit), show=srt.length>30?[...srt.slice(0,15),...srt.slice(-15)]:srt, pal=UI.PAL();
+    const c=chartCard(host,"Прибыль филиалов, млн сум"+(srt.length>30?" · 15 лучших и 15 худших":""),"валовая маржа минус постоянные расходы за "+mon(pnlMonth)+(P.partial?" (пропорционально дням)":""),"chMgPnl","tall");
+    c.querySelector(".chartbox").style.height=Math.max(320,show.length*22+60)+"px";
+    UI.chart("chMgPnl",{type:"bar",data:{labels:show.map(a=>UI.trunc(a.name,28)),datasets:[{label:"Прибыль",data:show.map(a=>+(a.profit/1e6).toFixed(2)),backgroundColor:show.map(a=>a.profit>=0?pal.ok:pal.bad),borderRadius:3,maxBarThickness:18}]},
+      options:{indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{title:it=>show[it[0].dataIndex].name,label:c=>{ const a=show[c.dataIndex]; return [" Прибыль "+sm(a.profit)+" млн ("+fmtP(a.profitP)+" выручки)"," Выручка "+mln(a.rev)+" · маржа "+mln(a.gm)+" · расходы "+mln(a.F)]; }}}},
+        scales:{x:{ticks:{callback:v=>v.toLocaleString("ru-RU")}},y:{grid:{display:false},ticks:{autoSkip:false}}}}});
+  }
+  host.append(h2("P&L по филиалам",monCap(pnlMonth)+" "+pnlMonth.slice(0,4)+" · млн сум · сортировка по клику на заголовок"),tbox("mgPnlT"));
+  const pf=v=>v==null?"—":mln(v), pc=v=>v==null||!isFinite(v)?"—":v<-1?"< −100%":(v<0?"−":"")+fmtP(Math.abs(v));
+  UI.table("mgPnlT",[{key:"name",label:"Филиал",l:1,cls:"name"},{key:"type",label:"Тип",l:1},
+    {key:"rev",label:"Выручка",n:1,f:mln},{key:"gm",label:"Валовая маржа",n:1,f:mln},{key:"gmP",label:"Маржа, %",n:1,f:pc},
+    {key:"F",label:"Расходы",n:1,f:pf},{key:"profit",label:"Прибыль",n:1,get:a=>a.profit,render:(td,v)=>{ td.textContent=v==null?"—":sm(v); if(v) td.classList.add(v>0?"up":"down"); }},
+    {key:"profitP",label:"Прибыль, %",n:1,f:pc},{key:"be",label:"Точка безубыточности",n:1,f:pf},
+    {key:"safety",label:"Запас прочности",n:1,render:(td,v)=>{ td.textContent=pc(v); if(v!=null) td.classList.add(v>=0?"up":"down"); }},
+    {key:"st",label:"Сток",n:1,f:mln},{key:"econ",label:"Эконом. прибыль",n:1,get:a=>a.econ,render:(td,v)=>{ td.textContent=v==null?"—":sm(v); if(v) td.classList.add(v>0?"up":"down"); }},
+    {key:"inst",label:"Рассрочка",n:1,f:fmtP},
+    {key:"status",label:"Статус",l:1,render:(td,v)=>{ if(STC[v]) td.append(el("span",{class:"pill "+STC[v],text:v})); else td.append(el("span",{class:"muted",text:v})); }}],
+    list,{sort:wc.length?"profit":"rev",dir:wc.length?1:-1,empty:"Нет продаж и расходов за месяц",
+      foot:wc.length?{rev:sum(list,a=>a.rev),gm:sum(list,a=>a.gm),F:sumF,profit:sm(sumGM-sumF),st:sum(list,a=>a.st),econ:sm(sum(wc,a=>a.econ))}:null});
+  if(P.unknown.length) host.append(alertBox("warn","Расходы есть по филиалам, которых нет в данных ERP: "+P.unknown.slice(0,10).join(", ")+"."));
+  const det=el("details",{class:"method"}); det.append(el("summary",{text:"Методика P&L филиала"}));
+  [ "Выручка и валовая маржа — продажи ERP за месяц по «Названию филиала» (без отмен, списаний и строк с суммой 0); маржа — колонка «Разница». Фильтры шапки не действуют: P&L — по всем товарам филиала.",
+    "Прибыль филиала = валовая маржа − постоянные расходы (аренда, ФОТ, коммунальные и прочее одной суммой из шаблона). Это прибыль «четырёх стен»: центральные расходы — офис, маркетинг, склад — не распределяются, поэтому сумма по филиалам больше прибыли компании.",
+    "Точка безубыточности = расходы ÷ маржа в % выручки — выручка, при которой филиал выходит в ноль при своей марже. Запас прочности = (выручка − точка) ÷ выручка: на сколько может упасть выручка, прежде чем филиал уйдёт в минус.",
+    "Статус по покрытию расходов маржой: ≥ 1,5 — «Сильный» (кандидат на масштабирование), 1–1,5 — «В плюсе», 0,7–1 — «Около нуля» (рычаги: ассортимент, конверсия, ставка аренды), < 0,7 — «Глубоко в минусе» (пересмотр формата или локации).",
+    "Экономическая прибыль = прибыль − сток филиала × ставка капитала (из параметров) ÷ 12: учитывает, сколько денег заморожено в товаре на полках.",
+    "Не учтены переменные расходы: эквайринг, скидка партнёров рассрочки, бонусы продавцам с продаж. Для филиалов с большой долей рассрочки (колонка «Рассрочка») прибыль завышена сильнее."
+  ].forEach(t=>det.append(el("p",{class:"small",text:t})));
+  host.append(det);
+}
+
 /* ================= оркестровка ================= */
 function render(){
   const host=$("mgBody"), ctl=$("mgCtl"); if(!host) return;
   host.textContent=""; ctl.textContent="";
   const B=C();
   if(!B.rows.length){ $("kpiMg").textContent=""; host.append(el("div",{class:"empty",text:"Нет продаж для выбранных фильтров. Проверьте категорию и бренд в шапке."})); return; }
-  UI.chipRow("mgTabs",SUBS,()=>sub,v=>{ sub=v; try{ localStorage.setItem("bm-mtab",v); }catch(_){} },render);
+  if(!SUBS().some(([k])=>k===sub)) sub="summary";
+  UI.chipRow("mgTabs",SUBS(),()=>sub,v=>{ sub=v; try{ localStorage.setItem("bm-mtab",v); }catch(_){} },render);
   const H=headTiles();
   $("mgNote").textContent="Продажи "+fmtD(B.d0)+"–"+fmtD(B.d1)+" · без отмен, списаний и строк с суммой 0"+(filtered()?" · фильтр: "+[S.filt.cat,S.filt.brand].filter(Boolean).join(", "):"");
-  try{ ({summary:vSummary,plan:vPlan,pvm:vPVM,md:vMD}[sub]||vSummary)(host,H); }
+  try{ ({summary:vSummary,plan:vPlan,pvm:vPVM,md:vMD,pnl:vPNL}[sub]||vSummary)(host,H); }
   catch(e){ console.error("Ошибка раздела «Управление»:",e); host.append(alertBox("err","Не удалось построить раздел: "+(e&&e.message||e))); }
 }
 UI.register("mgmt",render);

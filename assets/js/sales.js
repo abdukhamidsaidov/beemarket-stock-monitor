@@ -74,7 +74,7 @@ function base(){
       : m==="оплата онлайн через beepul" ? "Beepul" : ch==="B2B" ? "B2B" : CASH.has(m) ? "Касса" : CHX;
     const sk=D.skus[r[2]], brand=r[13]>=0&&lBr[r[13]]!=null?lBr[r[13]]:sk[2], pn=r[14]>=0&&lPn[r[14]]!=null?lPn[r[14]]:sk[1];
     if(F.brand&&(kb.has(brand)?brand:"Others")!==F.brand) continue;     // фильтр «Бренд» в шапке — по бренду строки
-    rows.push({d,w:weekOf(d).k,m:d.slice(0,7),ch,b6:topM.get(lc(brand))||"Others",br:brand||"(без бренда)",pn,s:r[2],c:sk[3]||"(без категории)",v:r[9],q:r[8],mar:r[11]?r[10]:0,mrev:r[11]?r[9]:0,ty,bn:/alif|tbc/.test(m)});
+    rows.push({d,w:weekOf(d).k,m:d.slice(0,7),ch,b6:topM.get(lc(brand))||"Others",br:brand||"(без бренда)",pn,s:r[2],bi:r[1],c:sk[3]||"(без категории)",v:r[9],q:r[8],mar:r[11]?r[10]:0,mrev:r[11]?r[9]:0,ty,bn:/alif|tbc/.test(m)});
     if(!d0||d<d0) d0=d; if(d>d1) d1=d;
   }
   // непрерывный ряд недель и месяцев от первой до последней даты
