@@ -21,16 +21,18 @@ const MATRIX = ["NEW","Active","EOL_Active","EOL_Clearance","OLD","Без мат
 const CAT_ALIAS = {"Сетевое оборудование":"Роутеры"};
 const catName = c => Object.prototype.hasOwnProperty.call(CAT_ALIAS,c) ? CAT_ALIAS[c] : c;
 function normalizeCats(d){ if(d&&Array.isArray(d.skus)) d.skus.forEach(s=>{ if(Array.isArray(s)&&typeof s[3]==="string") s[3]=catName(s[3]); }); catCache.D=null; return d; }
-/* фильтр «Категория»: топ-10 по выручке + «Прочие» (все остальные одной группой) */
+/* фильтр «Категория»: топ-10 по выручке (только заказы в учитываемых статусах, без отмен) + «Прочие» одной группой */
 const CAT_OTHER = "__other", CAT_TOP = 10;
 const catCache = {D:null,top:null};
 function topCats(D){
   D=D||S.data; if(!D) return [];
-  if(catCache.D===D) return catCache.top;
+  const sig=JSON.stringify(S.params.statuses||[]);
+  if(catCache.D===D&&catCache.sig===sig) return catCache.top;
+  const ok=new Set(S.params.statuses||[]);
   const rev=new Map(); D.skus.forEach(s=>{ if(s[3]&&!rev.has(s[3])) rev.set(s[3],0); });
-  for(const r of D.sales){ if(r[9]>0){ const c=D.skus[r[2]]&&D.skus[r[2]][3]; if(c) rev.set(c,(rev.get(c)||0)+r[9]); } }
+  for(const r of D.sales){ if(r[9]>0&&ok.has(D.lists.st[r[3]])){ const c=D.skus[r[2]]&&D.skus[r[2]][3]; if(c) rev.set(c,(rev.get(c)||0)+r[9]); } }
   const all=[...rev].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],"ru"));
-  catCache.D=D; catCache.top={list:all.map(x=>x[0]),top:new Set(all.slice(0,CAT_TOP).map(x=>x[0])),rev:new Map(all)};
+  catCache.D=D; catCache.sig=sig; catCache.top={list:all.map(x=>x[0]),top:new Set(all.slice(0,CAT_TOP).map(x=>x[0])),rev:new Map(all)};
   return catCache.top;
 }
 /* подходит ли категория товара под фильтр шапки */
