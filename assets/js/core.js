@@ -17,6 +17,25 @@ const DEF = {
   salesPlans:{}, salesNotes:{}
 };
 const MATRIX = ["NEW","Active","EOL_Active","EOL_Clearance","OLD","Без матрицы"];
+/* переименование категорий ERP для отчётов (ключ — как в ERP). Применяется при разборе выгрузки и к ранее загруженным снимкам */
+const CAT_ALIAS = {"Сетевое оборудование":"Роутеры"};
+const catName = c => Object.prototype.hasOwnProperty.call(CAT_ALIAS,c) ? CAT_ALIAS[c] : c;
+function normalizeCats(d){ if(d&&Array.isArray(d.skus)) d.skus.forEach(s=>{ if(Array.isArray(s)&&typeof s[3]==="string") s[3]=catName(s[3]); }); catCache.D=null; return d; }
+/* фильтр «Категория»: топ-10 по выручке + «Прочие» (все остальные одной группой) */
+const CAT_OTHER = "__other", CAT_TOP = 10;
+const catCache = {D:null,top:null};
+function topCats(D){
+  D=D||S.data; if(!D) return [];
+  if(catCache.D===D) return catCache.top;
+  const rev=new Map(); D.skus.forEach(s=>{ if(s[3]&&!rev.has(s[3])) rev.set(s[3],0); });
+  for(const r of D.sales){ if(r[9]>0){ const c=D.skus[r[2]]&&D.skus[r[2]][3]; if(c) rev.set(c,(rev.get(c)||0)+r[9]); } }
+  const all=[...rev].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],"ru"));
+  catCache.D=D; catCache.top={list:all.map(x=>x[0]),top:new Set(all.slice(0,CAT_TOP).map(x=>x[0])),rev:new Map(all)};
+  return catCache.top;
+}
+/* подходит ли категория товара под фильтр шапки */
+const catOK = (c,f) => { f=f==null?S.filt.cat:f; if(!f) return true; if(f===CAT_OTHER) return !topCats().top.has(c); return c===f; };
+const catLabel = f => f===CAT_OTHER ? "Прочие категории" : f;
 const STATUS = ["Норма","Излишек","Дефицит","OOS","NEW без продаж","Dead stock"];
 const S = { data:null, params:JSON.parse(JSON.stringify(DEF)), history:[], demo:false, filt:{cat:"",brand:"",chan:"",from:"",to:""}, pending:{stock:null,sales:null}, tab:"overview", actions:[], actionsAt:0 };
 
@@ -107,7 +126,7 @@ function buildCompact(st, sa, meta, prev){
   if(miss.length) throw new Error("Не найдены колонки — "+miss.join(", "));
   let skus=[],skuIdx=new Map(),brs=[],brIdx=new Map(),lists={pt:[],st:[],pay:[],src:[],c1:[],br:[],pn:[]};
   if(!st){
-    skus=prev.skus.map(s=>s.slice()); skus.forEach((s,i)=>skuIdx.set(s[0],i));
+    skus=prev.skus.map(s=>{ const x=s.slice(); x[3]=catName(x[3]); return x; }); skus.forEach((s,i)=>skuIdx.set(s[0],i));
     brs=prev.branches.slice(); brs.forEach((b,i)=>brIdx.set(b,i));
     for(const k in lists) lists[k]=(prev.lists[k]||[]).slice();
   }
@@ -120,7 +139,7 @@ function buildCompact(st, sa, meta, prev){
     const srt=st.rows.slice().sort((a,b)=>(toNum(g(b,SI,"Цена"))||0)-(toNum(g(a,SI,"Цена"))||0));
     const agg=new Map();
     for(const r of srt){
-      const si=K(str(g(r,SI,"Product ESS ID")),str(g(r,SI,"Название товара")),str(g(r,SI,"Бренд")),str(g(r,SI,"Категория")),mat(g(r,SI,"Матрица")));
+      const si=K(str(g(r,SI,"Product ESS ID")),str(g(r,SI,"Название товара")),str(g(r,SI,"Бренд")),catName(str(g(r,SI,"Категория"))),mat(g(r,SI,"Матрица")));
       const key=[B(str(g(r,SI,"Филиал"))),si,L("pt",str(g(r,SI,"Тип провайдера")))].join("|");
       const a=agg.get(key)||[0,0]; a[0]+=toNum(g(r,SI,"Остаток"))||0; a[1]+=toNum(g(r,SI,"Цена"))||0; agg.set(key,a);
     }
@@ -130,7 +149,7 @@ function buildCompact(st, sa, meta, prev){
   const sagg=new Map(); let badDates=0;
   for(const r of sa.rows){
     const bn=str(g(r,XI,"Бренд")), pn=str(g(r,XI,"Название продукта"));
-    const si=K(str(g(r,XI,"ESS_ID")),pn,bn,str(g(r,XI,"Категория")),mat(g(r,XI,"Матрица")));
+    const si=K(str(g(r,XI,"ESS_ID")),pn,bn,catName(str(g(r,XI,"Категория"))),mat(g(r,XI,"Матрица")));
     /* один ESS_ID в ERP иногда приходит с разным брендом/названием (переименование товара) — сохраняем значения строки */
     const bo = bn!==skus[si][2] ? L("br",bn) : -1, no = pn!==skus[si][1] ? L("pn",pn) : -1;
     const d=normDate(g(r,XI,"Дата выдачи")); if(!d) badDates++;
@@ -180,7 +199,7 @@ function compute(){
   const D=S.data, P=S.params; if(!D) return null;
   const F=S.filt, onl=new Set(P.online), stOK=new Set(P.statuses), kb=new Set(P.keyBrands);
   const chanOf = bi => onl.has(D.branches[bi]) ? "Online" : "Offline";
-  const skuOK = D.skus.map(s => (!F.cat || s[3]===F.cat) && (!F.brand || (kb.has(s[2])?s[2]:"Others")===F.brand));
+  const skuOK = D.skus.map(s => catOK(s[3],F.cat) && (!F.brand || (kb.has(s[2])?s[2]:"Others")===F.brand));
   // dates: покрытие и неликвид — по последним covDays дням выгрузки (длинная выгрузка за год иначе «размывает» текущий спрос)
   const counted0 = D.sales.filter(r=>stOK.has(D.lists.st[r[3]]));
   const dates = counted0.map(r=>r[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
@@ -285,7 +304,7 @@ function compute(){
   return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,dataTo,custom,defFrom:cut0&&fullFrom&&cut0>fullFrom?cut0:fullFrom,QC,m30,rows:fs,cogsOf};
 }
 
-window.BM = { S, DEF, MATRIX, STATUS, ROLES, can,
+window.BM = { S, DEF, MATRIX, STATUS, ROLES, can, CAT_OTHER, CAT_ALIAS, catOK, catLabel, topCats, normalizeCats,
   H:{fmtM,fmtI,fmtP,fmt1,fmtD,el,$,sum,css,MATRIX,STATUS,payGroup,statusClass,todayISO,toNum,str},
   parse:{readSheet,detect,buildCompact,validSnapshot,loadXLSX},
   compute };

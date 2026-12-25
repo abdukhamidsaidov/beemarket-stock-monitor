@@ -75,7 +75,7 @@ function tiles(host,list){ const b=$(host); b.textContent=""; for(const t of lis
    spec: {title, note, rows, cols, sort, dir, foot:[ключи для суммы], file}. Итог в строке «Итого» = значению карточки. */
 let drillDlg=null, drillSpec=null;
 const periodTxt=()=>"продажи "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)+" ("+M.days+" дн.)";
-const filtTxt=()=>{ const f=[S.filt.cat,S.filt.brand,S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн":""].filter(Boolean); return f.length?" · фильтр: "+f.join(", "):""; };
+const filtTxt=()=>{ const f=[window.BM.catLabel(S.filt.cat),S.filt.brand,S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн":""].filter(Boolean); return f.length?" · фильтр: "+f.join(", "):""; };
 function drillBox(){
   if(drillDlg&&document.body.contains(drillDlg)) return drillDlg;
   drillDlg=el("dialog",{class:"dlg",id:"drillDlg","aria-labelledby":"drillTitle"});
@@ -454,8 +454,11 @@ function renderHistory(){
 /* ================= filters & orchestration ================= */
 function fillFilters(){
   if(!S.data) return;
-  const cats=[...new Set(S.data.skus.map(s=>s[3]))].filter(Boolean).sort((a,b)=>a.localeCompare(b,"ru"));
-  const fc=$("fCat"), cur=fc.value; fc.length=1; cats.forEach(c=>fc.append(el("option",{value:c,text:c}))); fc.value=cats.includes(cur)?cur:"";
+  /* категории: топ-10 по выручке (по убыванию) + «Прочие» одной строкой */
+  const TC=window.BM.topCats(S.data), top=TC.list.filter(c=>TC.top.has(c)), rest=TC.list.length-top.length;
+  const fc=$("fCat"), cur=fc.value; fc.length=1; top.forEach(c=>fc.append(el("option",{value:c,text:c})));
+  if(rest>0) fc.append(el("option",{value:window.BM.CAT_OTHER,text:"Прочие ("+rest+" "+(rest%10===1&&rest%100!==11?"категория":rest%10>=2&&rest%10<=4&&(rest%100<12||rest%100>14)?"категории":"категорий")+")"}));
+  fc.value=[...fc.options].some(o=>o.value===cur)?cur:"";
   const fb=$("fBrand"), cb=fb.value, bl=[...S.params.keyBrands,"Others"]; fb.length=1; bl.forEach(b=>fb.append(el("option",{value:b,text:b}))); fb.value=bl.includes(cb)?cb:"";
   S.filt=Object.assign({},S.filt,{cat:fc.value,brand:fb.value,chan:$("fChan").value});
 }
@@ -474,7 +477,7 @@ function renderAll(){
 /* фильтр «Склад» (онлайн/офлайн-склад) относится к стоку; в «Продажах» свои 5 каналов, поэтому там он скрыт */
 function filterNote(){
   const rev=S.tab==="revenue"||S.tab==="mgmt";
-  const f=[S.filt.cat,S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":"",rev||!M||!M.custom?"":"период "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)].filter(Boolean);
+  const f=[window.BM.catLabel(S.filt.cat),S.filt.brand,rev?"":S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн-филиалы":"",rev||!M||!M.custom?"":"период "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)].filter(Boolean);
   $("filterNote").textContent=f.length?"Фильтр: "+f.join(" · "):"";
 }
 /* ---------- фильтр «Период»: даты продаж для покрытия, неликвида, маржи и оплат ----------

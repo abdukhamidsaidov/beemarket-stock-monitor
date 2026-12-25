@@ -45,7 +45,7 @@ function emptyState(){
   });
 }
 function clearEmpty(){ document.querySelectorAll(".empty.boot").forEach(e=>e.remove()); }
-function afterData(){ clearEmpty(); UI.fillFilters(); UI.renderParams(); UI.renderAll(); $("btnExport").disabled=!S.data; }
+function afterData(){ if(S.data) BM.normalizeCats(S.data); clearEmpty(); UI.fillFilters(); UI.renderParams(); UI.renderAll(); $("btnExport").disabled=!S.data; }
 
 /* ================= history ================= */
 function historyDoc(data,src){

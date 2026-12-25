@@ -57,7 +57,7 @@ function base(){
   const onl=new Set((P.salesOnline||[]).map(lc)), excl=new Set((P.salesExclude||[]).map(lc));
   const top=[]; (P.salesBrands||[]).forEach(b=>{ b=String(b).trim(); if(b&&!top.some(x=>lc(x)===lc(b))) top.push(b); });
   const topM=new Map(top.map(b=>[lc(b),b])), kb=new Set(P.keyBrands);
-  const skuOK=D.skus.map(s=>!F.cat||s[3]===F.cat);
+  const skuOK=D.skus.map(s=>BM.catOK(s[3],F.cat));
   const stX=D.lists.st.map(s=>excl.has(lc(s))), src=D.lists.src.map(lc), pay=D.lists.pay.map(lc), onB=D.branches.map(b=>onl.has(lc(b)));
   const lBr=D.lists.br||[], lPn=D.lists.pn||[];
   const rows=[]; let d0="", d1="";

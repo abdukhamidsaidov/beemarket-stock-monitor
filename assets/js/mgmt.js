@@ -23,7 +23,7 @@ const mln=v=>v==null||!isFinite(v)?"—":(v<0?"−":"")+(Math.abs(v)/1e6).toLoca
 const sm=v=>v==null||!isFinite(v)?"—":(v>0?"+":v<0?"−":"±")+mln(Math.abs(v));          // ±млн
 const sp=v=>v==null||!isFinite(v)?"—":(v>0?"+":v<0?"−":"±")+(Math.abs(v)*100).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+"%";
 const spp=v=>v==null||!isFinite(v)?"—":(v>0?"+":v<0?"−":"±")+(Math.abs(v)*100).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+" п.п.";
-const filtered=()=>!!(S.filt.cat||S.filt.brand);
+const filtered=()=>!!(S.filt.cat||S.filt.brand), fltTxt=()=>[BM.catLabel(S.filt.cat),S.filt.brand].filter(Boolean).join(", ");
 const h2=(t,small)=>{ const h=el("h2",{text:t}); if(small) h.append(el("small",{text:small})); return h; };
 const tbox=id=>el("div",{class:"tablebox",id});
 function chartCard(host,title,note,id,cls){ const c=el("div",{class:"card chartcard"}); c.append(el("h3",{text:title})); if(note) c.append(el("p",{class:"note",text:note}));
@@ -112,7 +112,7 @@ function summaryText(B,wk,H){
   const ws=B.weeks, i=ws.findIndex(w=>w.k===wk), w=ws[i], p=ws[i-1];
   const cur=weekAgg(B.rows.filter(r=>r.w===w.k)), prev=p?weekAgg(B.rows.filter(r=>r.w===p.k)):null;
   const L=[], rng=w=>fmtD(w.from).slice(0,5)+"–"+fmtD(w.to).slice(0,5);
-  const head="BeeMarket · неделя "+w.n+" ("+rng(w)+")"+(filtered()?" · фильтр: "+[S.filt.cat,S.filt.brand].filter(Boolean).join(", "):"");
+  const head="BeeMarket · неделя "+w.n+" ("+rng(w)+")"+(filtered()?" · фильтр: "+fltTxt():"");
   L.push("Выручка "+mln(cur.v)+" млн"+(prev?" ("+sp(prev.v>0?cur.v/prev.v-1:null)+" к нед. "+p.n+")":"")+
     ", валовая маржа "+mln(cur.mar)+" млн — "+fmtP(cur.marP)+(prev&&prev.marP!=null&&cur.marP!=null?" ("+spp(cur.marP-prev.marP)+")":"")+
     "; "+fmtI(cur.q)+" шт, средний чек "+mln(cur.avg)+" млн"+(prev&&prev.avg?" ("+sp(cur.avg/prev.avg-1)+")":"")+".");
@@ -177,7 +177,7 @@ function segTable(id,keys,keyOf,H,planKey){
 function vPlan(host,H){
   const {B,mk,F,pT,W}=H, gen=monGen(mk);
   if(!F.closed&&F.last<5) host.append(alertBox("info","С начала месяца пока "+F.last+" дн. данных — прогноз неустойчив, ориентируйтесь на диапазон."));
-  if(filtered()) host.append(alertBox("info","Включён фильтр в шапке ("+[S.filt.cat,S.filt.brand].filter(Boolean).join(", ")+") — прогноз по отфильтрованным продажам, план компании не сравнивается."));
+  if(filtered()) host.append(alertBox("info","Включён фильтр в шапке ("+fltTxt()+") — прогноз по отфильтрованным продажам, план компании не сравнивается."));
   else if(pT&&!F.closed){
     const gap=F.fc-pT, need=(pT-F.mtd)/F.Wrem;
     if(gap>=0) host.append(alertBox(F.lo<pT?"warn":"ok","Идём к выполнению плана: прогноз "+mln(F.fc)+" млн — "+fmtP(F.fc/pT)+" плана ("+sm(gap)+" млн)."+(F.lo<pT?" Но при слабом сценарии (нижняя граница "+mln(F.lo)+" млн) план не выполняется — запас небольшой.":"")));
@@ -588,7 +588,7 @@ function render(){
   if(!SUBS().some(([k])=>k===sub)) sub="summary";
   UI.chipRow("mgTabs",SUBS(),()=>sub,v=>{ sub=v; try{ localStorage.setItem("bm-mtab",v); }catch(_){} },render);
   const H=headTiles();
-  $("mgNote").textContent="Продажи "+fmtD(B.d0)+"–"+fmtD(B.d1)+" · без отмен, списаний и строк с суммой 0"+(filtered()?" · фильтр: "+[S.filt.cat,S.filt.brand].filter(Boolean).join(", "):"");
+  $("mgNote").textContent="Продажи "+fmtD(B.d0)+"–"+fmtD(B.d1)+" · без отмен, списаний и строк с суммой 0"+(filtered()?" · фильтр: "+fltTxt():"");
   try{ ({summary:vSummary,plan:vPlan,pvm:vPVM,md:vMD,pnl:vPNL}[sub]||vSummary)(host,H); }
   catch(e){ console.error("Ошибка раздела «Управление»:",e); host.append(alertBox("err","Не удалось построить раздел: "+(e&&e.message||e))); }
 }
