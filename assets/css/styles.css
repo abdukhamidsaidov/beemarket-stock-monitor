@@ -436,3 +436,5 @@ td.pu-buy{font-weight:700;color:var(--ink);background:var(--accent-soft)}
 .pu-steps td.n{text-align:right;font-variant-numeric:tabular-nums}
 .pu-steps tr.strong td{font-weight:700;border-bottom:0;background:var(--accent-soft)}
 #puDlg{width:min(980px,calc(100vw - 24px))}
+.pu-kin{flex:1;min-width:260px;max-width:520px}
+.pu-kin input{width:120px}
