@@ -64,22 +64,114 @@ const mlnTick={callback:v=>v.toLocaleString("ru-RU")};
 const catTick=()=>({callback:function(v){ return trunc(this.getLabelForValue(v), narrow()?16:34); }});
 
 /* ================= KPI tiles ================= */
-function tiles(host,list){ const b=$(host); b.textContent=""; for(const t of list){ const d=el("div",{class:"kpi "+(t.cls||"")}); d.append(el("span",{class:"lab",text:t.lab})); const v=el("span",{class:"val"}); v.append(t.val); if(t.u) v.append(el("small",{text:t.u})); d.append(v); if(t.sub) d.append(el("span",{class:"sub",text:t.sub})); b.append(d);} }
+/* t.drill — функция, открывающая детализацию: карточка становится кнопкой («Подробнее →») */
+function tiles(host,list){ const b=$(host); b.textContent=""; for(const t of list){ const d=el("div",{class:"kpi "+(t.cls||"")}); d.append(el("span",{class:"lab",text:t.lab})); const v=el("span",{class:"val"}); v.append(t.val); if(t.u) v.append(el("small",{text:t.u})); d.append(v); if(t.sub) d.append(el("span",{class:"sub",text:t.sub}));
+  if(t.drill){ d.classList.add("drill"); d.setAttribute("role","button"); d.setAttribute("tabindex","0"); d.setAttribute("aria-label",t.lab+": "+t.val+(t.u?" "+t.u:"")+" — открыть список");
+    d.append(el("span",{class:"more","aria-hidden":"true",text:"Подробнее →"}));
+    d.addEventListener("click",()=>t.drill()); d.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); t.drill(); } }); }
+  b.append(d);} }
+
+/* ================= провал в карточку: окно со списком SKU → продажи одного SKU =================
+   spec: {title, note, rows, cols, sort, dir, foot:[ключи для суммы], file}. Итог в строке «Итого» = значению карточки. */
+let drillDlg=null, drillSpec=null;
+const periodTxt=()=>"продажи "+fmtD(M.dFrom)+"–"+fmtD(M.dTo)+" ("+M.days+" дн.)";
+const filtTxt=()=>{ const f=[S.filt.cat,S.filt.brand,S.filt.chan==="Online"?"онлайн-склады":S.filt.chan==="Offline"?"офлайн":""].filter(Boolean); return f.length?" · фильтр: "+f.join(", "):""; };
+function drillBox(){
+  if(drillDlg&&document.body.contains(drillDlg)) return drillDlg;
+  drillDlg=el("dialog",{class:"dlg",id:"drillDlg","aria-labelledby":"drillTitle"});
+  drillDlg.addEventListener("click",e=>{ if(e.target===drillDlg) drillDlg.close(); });   // клик по затемнению — закрыть
+  document.body.append(drillDlg); return drillDlg;
+}
+const rawOf=(c,r)=>(c.get||(x=>x[c.key]))(r);
+async function drillXlsx(btn,cols,rows,name){
+  const old=btn.textContent; btn.disabled=true; btn.textContent="Готовлю файл…";
+  try{
+    const X=await window.BM.parse.loadXLSX(), cs=cols.filter(c=>c.x!==false);
+    const aoa=[cs.map(c=>c.xl||c.label),...rows.map(r=>cs.map(c=>{ const v=rawOf(c,r); return typeof v==="number"?(isFinite(v)?((c.pct||c.f===fmtP)?+v.toFixed(4):Math.round(v*100)/100):null):(v==null?"":v); }))];
+    const ws=X.utils.aoa_to_sheet(aoa); ws["!cols"]=cs.map((c,i)=>({wch:i===0?48:Math.max(10,String(c.xl||c.label).length+2)}));
+    const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,"Детализация"); X.writeFile(wb,"beemarket-"+name+"-"+M.dTo+".xlsx");
+  }catch(e){ window.alert("Не удалось сформировать Excel: "+(e&&e.message||e)); }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+function drillHead(f,title,note,back){
+  const h=el("div",{class:"drill-head"});
+  if(back){ const b=el("button",{type:"button",class:"linkbtn",text:"← К списку"}); b.onclick=back; h.append(b); }
+  h.append(el("h3",{id:"drillTitle",text:title}));
+  const x=el("button",{type:"button",class:"dlg-x","aria-label":"Закрыть",text:"×"}); x.onclick=()=>drillDlg.close(); h.append(x);
+  f.append(h); if(note) f.append(el("p",{class:"small muted",text:note}));
+}
+function drill(spec){
+  drillSpec=spec; const dlg=drillBox(); dlg.textContent="";
+  const f=el("div",{class:"dlg-box drill-box"});
+  drillHead(f,spec.title,(spec.note?spec.note+" · ":"")+periodTxt()+filtTxt());
+  const bar=el("div",{class:"toolbar"}), q=el("input",{type:"search",placeholder:"Найти товар, ESS ID или бренд","aria-label":"Поиск в списке"}), cnt=el("span",{class:"small muted",role:"status"});
+  bar.append(q,cnt);
+  let shown=spec.rows;
+  if(window.BM.can("export")){ const xb=el("button",{type:"button",class:"btn ghost",text:"Скачать в Excel"}); xb.onclick=()=>drillXlsx(xb,spec.cols,shown,spec.file); bar.append(xb); }
+  f.append(bar,el("div",{class:"tablebox drill-table",id:"drillTable"}));
+  if(M.rows) f.append(el("p",{class:"small muted",text:"Нажмите на название товара — откроются все его продажи за период: дата, филиал, способ оплаты, цена и маржа."}));
+  dlg.append(f);
+  const draw=()=>{
+    const t=q.value.trim().toLowerCase();
+    shown=t?spec.rows.filter(a=>(a.n+" "+a.k+" "+a.b+" "+a.c).toLowerCase().includes(t)):spec.rows;
+    const foot={}; (spec.foot||[]).forEach(k=>{ const c=spec.cols.find(x=>x.key===k); foot[k]=sum(shown,r=>rawOf(c,r)||0); });
+    table("drillTable",spec.cols,shown,{sort:spec.sort,dir:spec.dir||-1,foot:spec.foot?foot:null,empty:"Ничего не найдено"});
+    cnt.textContent=(t?"найдено "+shown.length.toLocaleString("ru-RU")+" из ":"")+spec.rows.length.toLocaleString("ru-RU")+" SKU";
+  };
+  q.oninput=draw; draw();
+  if(!dlg.open) dlg.showModal();
+  setTimeout(()=>q.focus(),30);
+}
+/* колонка «Товар»: название — ссылка на продажи этого SKU */
+const skuCol={key:"n",label:"Товар",l:1,cls:"name",xl:"Товар",render:(td,v,a)=>{ if(!M.rows){ td.textContent=v; return; } const b=el("button",{type:"button",class:"skulink",text:v,title:"Все продажи товара за период"}); b.onclick=()=>drillSku(a); td.append(b); }};
+const essCol={key:"k",label:"ESS ID",l:1,get:r=>r.k.startsWith("N:")?"":r.k};
+function drillSku(a){
+  const D=S.data, dlg=drillBox(), back=drillSpec?()=>drill(drillSpec):null; dlg.textContent="";
+  const g=new Map();
+  for(const r of M.rows){ if(r[2]!==a.i) continue;
+    const key=r[0]+"|"+r[1]+"|"+r[4]+"|"+r[5]; let o=g.get(key);
+    if(!o){ o={d:r[0],br:D.branches[r[1]],pay:D.lists.pay[r[4]]||"—",src:D.lists.src[r[5]]||"Прямая продажа",q:0,rev:0,cogs:0,erp:true}; g.set(key,o); }
+    o.q+=r[8]; o.rev+=r[9]; o.cogs+=M.cogsOf(r); if(!r[11]) o.erp=false; }
+  const L=[...g.values()]; L.forEach(o=>{ o.mar=o.rev-o.cogs; o.marP=o.rev>0?o.mar/o.rev:null; o.price=o.q>0?o.rev/o.q:null; o.uc=o.q>0?o.cogs/o.q:null; });
+  const f=el("div",{class:"dlg-box drill-box"});
+  drillHead(f,a.n,[a.b,a.c,a.m,a.k.startsWith("N:")?"":"ESS "+a.k].filter(Boolean).join(" · ")+" · "+periodTxt()+filtTxt(),back);
+  const k=el("div",{class:"grid kpis drill-kpis",id:"drillKpi"}); f.append(k);
+  /* где сосредоточен убыток / прибыль: худшие филиалы и способы оплаты по марже */
+  const by=fn=>{ const m=new Map(); L.forEach(o=>{ const x=fn(o); m.set(x,(m.get(x)||0)+o.mar); }); return [...m].sort((x,y)=>x[1]-y[1]); };
+  const worst=(arr)=>arr.filter(x=>x[1]<0).slice(0,3).map(x=>x[0]+" "+(x[1]<0?"−":"")+fmtM(Math.abs(x[1]))).join(", ");
+  const wb=worst(by(o=>o.br)), wp=worst(by(o=>o.pay));
+  if(wb||wp) f.append(el("p",{class:"small",text:"Минус по марже — филиалы: "+(wb||"нет")+"; оплата: "+(wp||"нет")+" (млн сум)."}));
+  if(L.some(o=>!o.erp)) f.append(el("p",{class:"small muted",text:"В части строк нет колонки «Разница» — себестоимость в них оценена по остаткам."}));
+  const bar=el("div",{class:"toolbar"}), cnt=el("span",{class:"small muted",text:L.length.toLocaleString("ru-RU")+" строк (день × филиал × оплата)"}); bar.append(cnt);
+  const cols=[{key:"d",label:"Дата",l:1,f:fmtD},{key:"br",label:"Филиал",l:1},{key:"pay",label:"Оплата",l:1},{key:"src",label:"Источник",l:1},
+    {key:"q",label:"Шт",n:1,f:fmtI},{key:"price",label:"Цена за шт, сум",n:1,f:fmtI},{key:"uc",label:"Себест. за шт, сум",n:1,f:fmtI},
+    {key:"rev",label:"Выручка, млн",n:1,f:fmtM,xl:"Выручка, сум"},{key:"cogs",label:"Себестоимость, млн",n:1,f:fmtM,xl:"Себестоимость, сум"},
+    {key:"mar",label:"Маржа, млн",n:1,xl:"Маржа, сум",f:fmtM,render:(td,v)=>{ td.textContent=fmtM(v); if(v<0) td.classList.add("down"); }},{key:"marP",label:"Маржа, %",n:1,f:fmtP,pct:1}];
+  if(window.BM.can("export")){ const xb=el("button",{type:"button",class:"btn ghost",text:"Скачать в Excel"}); xb.onclick=()=>drillXlsx(xb,cols,L,"sku-"+(a.k.startsWith("N:")?"noess":a.k)); bar.append(xb); }
+  f.append(bar,el("div",{class:"tablebox drill-table",id:"drillTable"})); dlg.append(f);
+  const T={q:sum(L,o=>o.q),rev:sum(L,o=>o.rev),cogs:sum(L,o=>o.cogs)}; T.mar=T.rev-T.cogs;
+  tiles("drillKpi",[{lab:"Продано",val:fmtI(T.q),u:"шт",sub:"средняя цена "+fmtI(T.q?T.rev/T.q:null)+" сум"},{lab:"Выручка",val:fmtM(T.rev),u:"млн"},
+    {lab:"Себестоимость",val:fmtM(T.cogs),u:"млн",sub:"за шт "+fmtI(T.q?T.cogs/T.q:null)+" сум"},
+    {lab:"Маржа",val:fmtM(T.mar),u:"млн",sub:fmtP(T.rev>0?T.mar/T.rev:null)+" выручки",cls:T.mar<0?"bad":""},
+    {lab:"Остаток",val:fmtI(a.q),u:"шт",sub:"сток "+fmtM(a.st)+" млн"}]);
+  table("drillTable",cols,L,{sort:"d",dir:-1,foot:{q:T.q,rev:T.rev,cogs:T.cogs,mar:T.mar},empty:"Продаж за период нет"});
+  if(!dlg.open) dlg.showModal();
+}
 
 /* ================= views ================= */
 function renderOverview(){
   const T=M.T, P=S.params;
   tiles("kpiMain",[
-    {lab:"Сток по себестоимости",val:fmtM(T.st),u:"млн",sub:fmtI(T.q)+" шт · онлайн "+fmtP(T.on)},
+    {lab:"Сток по себестоимости",val:fmtM(T.st),u:"млн",sub:fmtI(T.q)+" шт · онлайн "+fmtP(T.on),drill:dr("stock")},
     {lab:"Покрытие стока",val:fmt1(T.cov),u:"мес",sub:fmtI(T.doh)+" дней запаса",cls:T.cov>3?"attn":""},
     {lab:"Оборачиваемость",val:fmt1(T.turn),u:"раз/год",sub:"ориентир для электроники 6–10"},
-    {lab:"Выручка за период",val:fmtM(T.rev),u:"млн",sub:fmtI(T.sq)+" шт · "+M.days+" дн."},
-    {lab:"Валовая маржа",val:fmtP(T.marP),sub:fmtM(T.mar)+" млн · GMROI "+(T.gmroi==null?"—":T.gmroi.toFixed(2)),cls:(T.marP!=null&&T.marP<0.05)?"warn":""},
-    {lab:"Dead stock",val:fmtM(T.dead),u:"млн",sub:fmtP(T.dead/(T.st||1))+" стока без продаж",cls:"bad attn"},
-    {lab:"NEW без продаж",val:fmtM(T.newNo),u:"млн",sub:"новинки не стартовали"},
-    {lab:"Сверх норматива",val:fmtM(T.excess),u:"млн",sub:"владение "+fmtM(T.carry)+" млн/мес при "+fmtP(P.rate)+" годовых",cls:"warn"},
-    {lab:"OOS: спрос без стока",val:fmtI(T.oosN),u:"SKU",sub:fmtM(T.oosCogs)+" млн COGS продаж",cls:T.oosN?"attn":""},
-    {lab:"Потребность дозаказа",val:fmtM(T.need),u:"млн",sub:T.defN+" SKU в дефиците + OOS"},
+    {lab:"Выручка за период",val:fmtM(T.rev),u:"млн",sub:fmtI(T.sq)+" шт · "+M.days+" дн.",drill:dr("rev")},
+    {lab:"Валовая маржа",val:fmtP(T.marP),sub:fmtM(T.mar)+" млн · GMROI "+(T.gmroi==null?"—":T.gmroi.toFixed(2)),cls:(T.marP!=null&&T.marP<0.05)?"warn":"",drill:dr("mar")},
+    {lab:"Dead stock",val:fmtM(T.dead),u:"млн",sub:fmtP(T.dead/(T.st||1))+" стока без продаж",cls:"bad attn",drill:dr("dead")},
+    {lab:"NEW без продаж",val:fmtM(T.newNo),u:"млн",sub:"новинки не стартовали",drill:dr("newNo")},
+    {lab:"Сверх норматива",val:fmtM(T.excess),u:"млн",sub:"владение "+fmtM(T.carry)+" млн/мес при "+fmtP(P.rate)+" годовых",cls:"warn",drill:dr("excess")},
+    {lab:"OOS: спрос без стока",val:fmtI(T.oosN),u:"SKU",sub:fmtM(T.oosCogs)+" млн COGS продаж",cls:T.oosN?"attn":"",drill:dr("oos")},
+    {lab:"Потребность дозаказа",val:fmtM(T.need),u:"млн",sub:T.defN+" SKU в дефиците + OOS",drill:dr("need")},
     {lab:"Рассрочка Alif + TBC",val:fmtP(T.inst),sub:"доля выручки · онлайн "+fmtP(T.onRev)},
     {lab:"Комиссионный сток",val:fmtM(T.comm),u:"млн",sub:"товар поставщика, входит в сток"}
   ]);
@@ -205,14 +297,39 @@ function renderBranches(){
   table("branchTable",[{key:"name",label:"Филиал",l:1},{key:"ch",label:"Канал",l:1},{key:"rows",label:"Позиций",n:1,f:fmtI},{key:"q",label:"Остаток, шт",n:1,f:fmtI},{key:"st",label:"Сток, млн",n:1,f:fmtM},{key:"dead",label:"Dead, млн",n:1,f:fmtM},{key:"deadP",label:"Dead, %",n:1,f:fmtP},{key:"old",label:"EOL+OLD, млн",n:1,f:fmtM},{key:"sq",label:"Продано, шт",n:1,f:fmtI},{key:"rev",label:"Выручка, млн",n:1,f:fmtM},{key:"marP",label:"Маржа, %",n:1,f:fmtP},{key:"cov",label:"Покрытие, мес",n:1,render:(td,v)=>{td.textContent=v==null?"нет продаж":fmt1(v);td.style.color=v==null||v>4.5?css("--bad"):v>2.25?css("--warn"):css("--ok");}}],B,{sort:"st",foot:{rows:sum(B,b=>b.rows),q:sum(B,b=>b.q),st:sum(B,b=>b.st),dead:sum(B,b=>b.dead),old:sum(B,b=>b.old),sq:sum(B,b=>b.sq),rev:sum(B,b=>b.rev)}});
 }
 
+/* ---------- детализация карточек: списки SKU (суммы в «Итого» равны значению карточки) ---------- */
+const mc=(key,label,o)=>Object.assign({key,label:label+", млн",xl:label+", сум",n:1,f:fmtM},o||{});
+const pc=(key,label,get)=>({key,label,n:1,f:fmtP,pct:1,get});
+const bCol={key:"b",label:"Бренд",l:1}, cCol={key:"c",label:"Категория",l:1}, sqCol={key:"sq",label:"Продано, шт",n:1,f:fmtI};
+const marCell=(td,v)=>{ td.textContent=fmtM(v); if(v<0) td.classList.add("down"); };
+const DR={
+  rev:()=>({title:"Выручка по SKU",file:"revenue",rows:M.L.filter(a=>a.rev>0),sort:"rev",foot:["sq","rev","mar"],
+    cols:[skuCol,essCol,bCol,cCol,sqCol,mc("rev","Выручка"),pc("sh","Доля выручки",a=>a.rev/(M.T.rev||1)),{key:"avg",label:"Ср. цена, сум",n:1,f:fmtI,get:a=>a.sq>0?a.rev/a.sq:null},mc("mar","Маржа",{render:marCell}),C.marP]}),
+  cogs:()=>({title:"Себестоимость продаж по SKU",file:"cogs",rows:M.L.filter(a=>a.rev>0||a.cogs>0),sort:"cogs",foot:["sq","rev","cogs"],
+    cols:[skuCol,essCol,bCol,cCol,sqCol,mc("rev","Выручка"),mc("cogs","Себестоимость"),{key:"uc",label:"Себест. за шт, сум",n:1,f:fmtI,get:a=>a.sq>0?a.cogs/a.sq:null},pc("cr","Себест. / выручка",a=>a.rev>0?a.cogs/a.rev:null)]}),
+  mar:()=>({title:"Валовая маржа по SKU",note:"Отсортируйте «Маржу» по возрастанию — наверху окажутся товары, которые тянут маржу вниз",file:"margin",rows:M.L.filter(a=>a.rev>0),sort:"mar",foot:["sq","rev","mar"],
+    cols:[skuCol,essCol,bCol,cCol,sqCol,mc("rev","Выручка"),mc("mar","Маржа",{render:marCell}),C.marP,pc("ms","Доля маржи",a=>M.T.mar?a.mar/M.T.mar:null)]}),
+  gmroi:()=>({title:"GMROI по SKU",note:"GMROI = валовая маржа за год ÷ сток по себестоимости; ниже 1 — товар за год зарабатывает меньше, чем в нём заморожено",file:"gmroi",rows:M.L.filter(a=>a.st>0),sort:"st",foot:["st","rev","mar"],
+    cols:[skuCol,bCol,cCol,C.m,mc("st","Сток"),mc("rev","Выручка"),mc("mar","Маржа",{render:marCell}),{key:"gm",label:"GMROI",n:1,get:a=>a.st>0?a.mar*365/M.days/a.st:null,f:v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2})},C.turn,C.status]}),
+  loss:()=>({title:"Продано ниже себестоимости",note:"SKU, у которых за период выручка меньше себестоимости; «Итого» по марже — сумма потерь из карточки",file:"loss",rows:M.L.filter(a=>a.rev>0&&a.mar<0),sort:"mar",dir:1,foot:["sq","rev","cogs","mar","st"],
+    cols:[skuCol,essCol,bCol,cCol,C.m,sqCol,mc("rev","Выручка"),mc("cogs","Себестоимость"),mc("mar","Убыток",{render:marCell}),C.marP,{key:"lu",label:"Убыток на шт, сум",n:1,f:fmtI,get:a=>a.sq>0?a.mar/a.sq:null},{key:"q",label:"Остаток, шт",n:1,f:fmtI},mc("st","Сток")]}),
+  stock:()=>({title:"Сток по SKU",file:"stock",rows:M.L.filter(a=>a.st>0),sort:"st",foot:["q","st"],cols:[skuCol,essCol,bCol,cCol,C.m,C.status,C.q,mc("st","Сток"),C.cov,C.tgt]}),
+  dead:()=>({title:"Dead stock — без продаж за период",file:"dead-stock",rows:M.L.filter(a=>a.status==="Dead stock"),sort:"st",foot:["q","st","carry"],cols:[skuCol,essCol,bCol,cCol,C.m,C.q,mc("st","Сток"),Object.assign({},C.carry,{xl:"Владение, сум/мес"})]}),
+  newNo:()=>({title:"NEW без продаж",file:"new-no-sales",rows:M.L.filter(a=>a.status==="NEW без продаж"),sort:"st",foot:["q","st"],cols:[skuCol,essCol,bCol,cCol,C.q,mc("st","Сток")]}),
+  excess:()=>({title:"Сток сверх норматива",note:"Сверх нормы = сток − норматив покрытия × месячная себестоимость продаж; у товаров без продаж — весь сток",file:"excess",rows:M.L.filter(a=>a.excess>0),sort:"excess",foot:["st","excess","carry"],cols:[skuCol,bCol,cCol,C.m,C.status,mc("st","Сток"),C.cov,C.tgt,mc("excess","Сверх нормы"),Object.assign({},C.carry,{xl:"Владение, сум/мес"})]}),
+  oos:()=>({title:"OOS — продавались, но стока нет",file:"oos",rows:M.L.filter(a=>a.status==="OOS"),sort:"cogs",foot:["sq","rev","cogs"],cols:[skuCol,essCol,bCol,cCol,C.m,C.abc,sqCol,mc("rev","Выручка"),mc("cogs","COGS продаж")]}),
+  need:()=>({title:"Потребность дозаказа",note:"До норматива покрытия по статусу матрицы; учитываются дефицит и OOS",file:"reorder",rows:M.L.filter(a=>a.need>0),sort:"need",foot:["st","need"],cols:[skuCol,bCol,cCol,C.m,C.status,C.abc,sqCol,C.q,mc("st","Сток"),C.cov,C.tgt,mc("need","Дозаказ")]})
+};
+const dr=k=>()=>drill(DR[k]());
+
 function renderSales(){
   const T=M.T, p=PAL();
   tiles("kpiSales",[
-    {lab:"Выручка",val:fmtM(T.rev),u:"млн",sub:fmtI(T.sq)+" шт · средний чек "+fmtM(T.rev/(T.sq||1))+" млн"},
-    {lab:"Себестоимость продаж",val:fmtM(T.cogs),u:"млн",sub:"из ERP: "+fmtP(T.srcErp)+" выручки"},
-    {lab:"Валовая маржа",val:fmtM(T.mar),u:"млн",sub:fmtP(T.marP)+" от выручки",cls:(T.marP!=null&&T.marP<0.05)?"warn":""},
-    {lab:"GMROI, годовой",val:T.gmroi==null?"—":T.gmroi.toFixed(2),sub:"маржа в год на 1 сум стока"},
-    {lab:"Продано в убыток",val:fmtI(T.lossN),u:"SKU",sub:fmtM(-T.loss)+" млн потерь",cls:T.lossN?"bad":""}
+    {lab:"Выручка",val:fmtM(T.rev),u:"млн",sub:fmtI(T.sq)+" шт · средний чек "+fmtM(T.rev/(T.sq||1))+" млн",drill:dr("rev")},
+    {lab:"Себестоимость продаж",val:fmtM(T.cogs),u:"млн",sub:"из ERP: "+fmtP(T.srcErp)+" выручки",drill:dr("cogs")},
+    {lab:"Валовая маржа",val:fmtM(T.mar),u:"млн",sub:fmtP(T.marP)+" от выручки",cls:(T.marP!=null&&T.marP<0.05)?"warn":"",drill:dr("mar")},
+    {lab:"GMROI, годовой",val:T.gmroi==null?"—":T.gmroi.toFixed(2),sub:"маржа в год на 1 сум стока",drill:dr("gmroi")},
+    {lab:"Продано в убыток",val:fmtI(T.lossN),u:"SKU",sub:fmtM(-T.loss)+" млн потерь",cls:T.lossN?"bad":"",drill:dr("loss")}
   ]);
   const d=M.byDay;
   chart("chDays",{type:"bar",data:{labels:d.map(x=>fmtD(x.k).slice(0,5)),datasets:[{type:"bar",label:"Выручка",data:d.map(x=>mln(x.rev)),backgroundColor:p.ink,yAxisID:"y",borderRadius:3},{type:"bar",label:"Маржа",data:d.map(x=>mln(x.mar)),backgroundColor:p.accent,yAxisID:"y",borderRadius:3},{type:"line",label:"Маржа, %",data:d.map(x=>x.marP==null?null:+(x.marP*100).toFixed(1)),borderColor:p.warn,yAxisID:"y1",tension:.25,pointRadius:3}]},options:{scales:{y:{ticks:mlnTick},y1:{position:"right",grid:{display:false},ticks:{callback:v=>v+"%"}}}}});

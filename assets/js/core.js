@@ -278,7 +278,7 @@ function compute(){
     ["SKU, проданные ниже себестоимости", T.lossN, T.lossN?"warn":"ok"],
     ["Резервная доля COGS (если нет ни «Разницы», ни остатка)", fmtP(fb), null]
   ];
-  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,QC,m30};
+  return {L,T,branches,byDay,byPay,bySrc,byPt,byCh,byC1,days,dFrom,dTo,fullFrom,QC,m30,rows:fs,cogsOf};
 }
 
 window.BM = { S, DEF, MATRIX, STATUS, ROLES, can,
