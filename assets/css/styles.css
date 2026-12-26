@@ -622,3 +622,13 @@ table.rank td.bar{min-width:300px;width:34%;background-size:calc(100% - 100px) 2
 .br-names{grid-column:1/-1} .br-names input,.br-names select{width:100%;min-width:130px} .br-names summary .tag{margin-left:10px} .br-names .tablebox{margin-top:10px} .br-same{margin-top:14px} .br-same>summary{font-size:14.5px;font-weight:600;cursor:pointer}
 @media (max-width:640px){ .br-names .tablebox{overflow-x:auto} .br-names .toolbar .btn{flex:1 1 100%;text-align:center} }
 .br-names table.plan input,.br-names table.plan select{width:100%;max-width:none;text-align:left;box-sizing:border-box} .br-names table.plan{width:100%} .br-names table.plan td:nth-child(-n+3){width:31%}
+/* v2.3.3: даты данных и аккаунт — тонкой строкой в самом верху шапки, мелким шрифтом */
+@media (min-width:641px){
+  .stamp{order:-3;flex:1 1 auto;font-size:11.5px;line-height:1.4;padding-bottom:2px}
+  .topin::before{content:"";order:-1;flex-basis:100%;height:0}   /* перенос: логотип и разделы — со следующей строки */
+  body.anon .topin::before{display:none}
+  .stamp .demo,.stamp .fresh{font-size:11px;padding:0 7px}
+  .who{order:-2;font-size:11.5px}
+  .who .linkbtn{font-size:11.5px;padding:0 2px}
+  .who .who-role{font-size:11px}
+}
