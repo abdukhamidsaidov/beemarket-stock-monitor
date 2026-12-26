@@ -6,30 +6,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://cccbpfqrvddaahmnpyww.supabase.co; manifest-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 
-<title>BeeMarket Stock Monitor — дашборд стока, оборачиваемости и маржи</title>
-<meta name="description" content="Аналитика BeeMarket: продажи по неделям и месяцам по каналам и брендам, план/факт, покрытие стока, dead stock, излишки и дефицит, валовая маржа. Выгрузки ERP обрабатываются прямо в браузере.">
-<meta name="robots" content="index, follow">
+<title>BeeMarket Stock Monitor</title>
+<meta name="description" content="Внутренний дашборд BeeMarket: продажи, прибыль, товар, закуп и сверки. Вход по аккаунту.">
+<!-- внутренний инструмент: в поиске не показываем -->
+<meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-<link rel="canonical" href="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/">
-
-<!-- Open Graph / Telegram / соцсети -->
-<meta property="og:type" content="website">
-<meta property="og:locale" content="ru_RU">
-<meta property="og:site_name" content="BeeMarket Stock Monitor">
-<meta property="og:title" content="BeeMarket Stock Monitor — дашборд стока и маржи">
-<meta property="og:description" content="Покрытие, dead stock, излишки, дефицит и маржа по SKU, брендам и филиалам. Данные из ERP считаются прямо в браузере.">
-<meta property="og:url" content="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/">
-<meta property="og:image" content="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/assets/img/og-image.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="BeeMarket Stock Monitor — дашборд товарного запаса">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="BeeMarket Stock Monitor — дашборд стока и маржи">
-<meta name="twitter:description" content="Покрытие, dead stock, излишки, дефицит и маржа по SKU, брендам и филиалам.">
-<meta name="twitter:image" content="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/assets/img/og-image.png">
-
 <!-- Иконки -->
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/img/favicon-32.png" type="image/png" sizes="32x32">
@@ -41,24 +24,28 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Unbounded:wght@500;700&amp;display=swap">
 
-<link rel="stylesheet" href="assets/css/styles.css?v=1.7.1">
+<link rel="stylesheet" href="assets/css/styles.css?v=2.3.1">
 <!-- тема ставится до отрисовки страницы (без defer), чтобы не было вспышки светлой темы -->
-<script src="assets/js/theme.js?v=1.7.1"></script>
+<script src="assets/js/theme.js?v=2.3.1"></script>
 <link rel="preload" href="assets/vendor/chart.umd.min.js" as="script">
 
 <script src="assets/vendor/chart.umd.min.js" defer></script>
-<script src="assets/js/config.js?v=1.7.1" defer></script>
-<script src="assets/js/core.js?v=1.7.1" defer></script>
-<script src="assets/js/ui.js?v=1.7.1" defer></script>
-<script src="assets/js/sales.js?v=1.7.1" defer></script>
-<script src="assets/js/mgmt.js?v=1.7.1" defer></script>
-<script src="assets/js/purchase.js?v=1.7.1" defer></script>
-<script src="assets/js/cloud.js?v=1.7.1" defer></script>
-<script src="assets/js/app.js?v=1.7.1" defer></script>
-
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"WebApplication","name":"BeeMarket Stock Monitor","url":"https://abdukhamidsaidov.github.io/beemarket-stock-monitor/","applicationCategory":"BusinessApplication","operatingSystem":"Any","inLanguage":"ru","description":"Дашборд товарного запаса: покрытие, dead stock, излишки, дефицит, продажи и маржа по выгрузкам ERP."}
-</script>
+<script src="assets/js/config.js?v=2.3.1" defer></script>
+<script src="assets/js/core.js?v=2.3.1" defer></script>
+<script src="assets/js/ui.js?v=2.3.1" defer></script>
+<script src="assets/js/sales.js?v=2.3.1" defer></script>
+<script src="assets/js/mgmt.js?v=2.3.1" defer></script>
+<script src="assets/js/purchase.js?v=2.3.1" defer></script>
+<script src="assets/js/fees.js?v=2.3.1" defer></script>
+<script src="assets/js/today.js?v=2.3.1" defer></script>
+<script src="assets/js/product.js?v=2.3.1" defer></script>
+<script src="assets/js/offline.js?v=2.3.1" defer></script>
+<script src="assets/js/names.js?v=2.3.1" defer></script>
+<script src="assets/js/cloud.js?v=2.3.1" defer></script>
+<script src="assets/js/data.js?v=2.3.1" defer></script>
+<script src="assets/js/checks.js?v=2.3.1" defer></script>
+<script src="assets/js/guard.js?v=2.3.1" defer></script>
+<script src="assets/js/app.js?v=2.3.1" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержимому</a>
@@ -71,18 +58,15 @@
     <button type="button" class="themebtn" id="btnTheme" aria-haspopup="menu" aria-expanded="false" aria-controls="themeMenu" title="Тема оформления" aria-label="Тема оформления"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg></button>
     <div class="thememenu" id="themeMenu" role="menu" aria-label="Тема оформления" hidden></div>
   </div>
+  <div class="basis" id="basis" role="group" aria-label="Суммы с НДС или без НДС"><span class="small muted">Суммы</span><button type="button" data-b="net" aria-pressed="true">без НДС</button><button type="button" data-b="gross" aria-pressed="false">с НДС</button></div>
   <nav class="tabs" role="tablist" id="tabs" aria-label="Разделы дашборда">
-    <button type="button" role="tab" id="t-overview" aria-controls="v-overview" data-v="overview" aria-selected="true">Обзор</button>
-    <button type="button" role="tab" id="t-revenue" aria-controls="v-revenue" data-v="revenue" aria-selected="false">Продажи</button>
-    <button type="button" role="tab" id="t-mgmt" aria-controls="v-mgmt" data-v="mgmt" aria-selected="false">Управление</button>
-    <button type="button" role="tab" id="t-purchase" aria-controls="v-purchase" data-v="purchase" aria-selected="false">Закуп</button>
-    <button type="button" role="tab" id="t-aging" aria-controls="v-aging" data-v="aging" aria-selected="false">Залежавшиеся</button>
-    <button type="button" role="tab" id="t-matrix" aria-controls="v-matrix" data-v="matrix" aria-selected="false">Матрица и бренды</button>
-    <button type="button" role="tab" id="t-coverage" aria-controls="v-coverage" data-v="coverage" aria-selected="false">Покрытие</button>
-    <button type="button" role="tab" id="t-branches" aria-controls="v-branches" data-v="branches" aria-selected="false">Филиалы</button>
-    <button type="button" role="tab" id="t-sales" aria-controls="v-sales" data-v="sales" aria-selected="false">Маржа и оплаты</button>
-    <button type="button" role="tab" id="t-actions" aria-controls="v-actions" data-v="actions" aria-selected="false">Действия</button>
-    <button type="button" role="tab" id="t-settings" aria-controls="v-settings" data-v="settings" aria-selected="false">Данные и настройки</button>
+    <button type="button" role="tab" id="t-today" data-v="today" aria-selected="true">Сегодня</button>
+    <button type="button" role="tab" id="t-rev" data-v="rev" aria-selected="false">Продажи</button>
+    <button type="button" role="tab" id="t-profit" data-v="profit" aria-selected="false">Прибыль</button>
+    <button type="button" role="tab" id="t-goods" data-v="goods" aria-selected="false">Сток</button>
+    <button type="button" role="tab" id="t-purchase" data-v="purchase" aria-selected="false">Закуп</button>
+    <button type="button" role="tab" id="t-control" data-v="control" aria-selected="false">Контроль</button>
+    <button type="button" role="tab" id="t-settings" data-v="settings" aria-selected="false">Настройки</button>
   </nav>
 </div></header>
 
@@ -112,7 +96,9 @@
     </form>
   </section>
 
+  <div class="subtabs" id="subtabs" role="tablist" aria-label="Страницы раздела" hidden></div>
   <div class="filters" id="filters">
+    <button type="button" class="btn ghost filt-btn" id="btnFilt" aria-expanded="false" aria-controls="filters">Фильтры</button>
     <label>Категория <select id="fCat"><option value="">Все</option></select></label>
     <label>Бренд <select id="fBrand"><option value="">Все</option></select></label>
     <label id="fChanWrap">Склад <select id="fChan"><option value="">Все</option><option value="Online">Онлайн</option><option value="Offline">Офлайн</option></select></label>
@@ -122,24 +108,46 @@
       <label class="fdate">по <input type="date" id="fTo" aria-label="Дата конца периода"></label>
     </span>
     <span class="small muted" id="filterNote"></span>
+    <button type="button" class="linkbtn" id="btnLink" title="Ссылка на эту страницу с выбранными фильтрами">Скопировать ссылку</button>
     <span class="scopebar" id="scopeBar" hidden></span>
   </div>
 
-  <section class="view on" id="v-overview" role="tabpanel" aria-labelledby="t-overview">
+  <section class="view on" id="v-today" role="tabpanel" aria-labelledby="t-today"><div id="tdBody"></div></section>
+
+  <section class="view" id="v-net" role="tabpanel" aria-labelledby="t-profit"><div id="netBody"></div></section>
+
+  <section class="view" id="v-offline" role="tabpanel" aria-labelledby="t-rev"><div id="ofBody"></div></section>
+  <section class="view" id="v-basket" role="tabpanel" aria-labelledby="t-rev"><div id="bkBody"></div></section>
+  <section class="view" id="v-stores" role="tabpanel" aria-labelledby="t-rev"><div id="stBody"></div><div id="trBody"></div></section>
+  <section class="view" id="v-yoy" role="tabpanel" aria-labelledby="t-rev"><div id="yyBody"></div></section>
+  <section class="view" id="v-oila" role="tabpanel" aria-labelledby="t-rev"><div id="oiBody"></div></section>
+  <section class="view" id="v-mix" role="tabpanel" aria-labelledby="t-profit"><div id="mxBody"></div></section>
+  <section class="view" id="v-company" role="tabpanel" aria-labelledby="t-profit"><div id="coBody"></div></section>
+  <section class="view" id="v-avail" role="tabpanel" aria-labelledby="t-goods"><div id="avBody"></div></section>
+  <section class="view" id="v-checks" role="tabpanel" aria-labelledby="t-control"><div id="ckBody"></div></section>
+
+  <section class="view" id="v-control" role="tabpanel" aria-labelledby="t-control">
+    <div id="ctlBody"></div>
+    <h2 data-solo="1">Проверки данных</h2><div class="tablebox" id="qcTable"></div>
+    <h2 data-solo="1">История загрузок</h2><p class="small muted">Суммы пересчитаны в выбранную базу по ставке НДС на дату снимка.</p><div class="tablebox" id="histTable"></div>
+  </section>
+
+  <section class="view" id="v-overview" role="tabpanel" aria-labelledby="t-goods">
     <div class="grid kpis" id="kpiMain"></div>
+    <details class="more-kpi"><summary>Ещё показатели: оборачиваемость, выручка, маржа, новинки без продаж, рассрочка, комиссионный сток</summary><div class="grid kpis mt12" id="kpiMore"></div></details>
     <h2>Что требует внимания</h2>
     <div class="insights" id="insights"></div>
     <div class="grid two mt12">
       <div class="card"><h3>Структура стока по статусам</h3><p class="note">Сток по себестоимости, млн сум</p><div class="chartbox"><canvas id="chStatus" role="img" aria-label="Сток по статусам"></canvas></div></div>
-      <div class="card"><h3>Покрытие по матрице vs норматив</h3><p class="note">Месяцев продаж на складе; линия — норматив</p><div class="chartbox"><canvas id="chMatrixCov" role="img" aria-label="Покрытие по матрице"></canvas></div></div>
+      <div class="card"><h3>На сколько месяцев хватит стока</h3><p class="note">Если продавать с нынешней скоростью и ничего не завозить</p><div id="covMx"></div></div>
     </div>
     <div class="grid two mt12">
       <div class="card"><h3>Динамика: сток и покрытие</h3><p class="note" id="trendNote">Каждая загрузка добавляет точку в историю</p><div class="chartbox"><canvas id="chTrend" role="img" aria-label="Динамика стока и покрытия"></canvas></div></div>
-      <div class="card"><h3>Сток по брендам</h3><p class="note">Нормальный сток и сверх норматива, млн сум</p><div class="chartbox"><canvas id="chBrands" role="img" aria-label="Сток по брендам"></canvas></div></div>
+      <div class="card"><h3>Сток по брендам</h3><p class="note">В пределах норматива и сверх него, млн сум</p><div class="chartbox"><canvas id="chBrands" role="img" aria-label="Сток по брендам"></canvas></div></div>
     </div>
   </section>
 
-  <section class="view" id="v-revenue" role="tabpanel" aria-labelledby="t-revenue">
+  <section class="view" id="v-revenue" role="tabpanel" aria-labelledby="t-rev">
     <div class="grid kpis" id="kpiRev"></div>
     <div class="revbar">
       <div class="chips seg" id="revTabs" role="group" aria-label="Разрезы продаж"></div>
@@ -150,9 +158,8 @@
     <div id="revBody"></div>
   </section>
 
-  <section class="view" id="v-mgmt" role="tabpanel" aria-labelledby="t-mgmt">
+  <section class="view" id="v-mgmt" role="tabpanel" aria-labelledby="t-rev">
     <div class="grid kpis" id="kpiMg"></div>
-    <div class="revbar"><div class="chips seg" id="mgTabs" role="group" aria-label="Управленческая аналитика"></div></div>
     <div class="revctl" id="mgCtl"></div>
     <p class="small muted" id="mgNote"></p>
     <div id="mgBody"></div>
@@ -165,121 +172,136 @@
     <div id="puBody"></div>
   </section>
 
-  <section class="view" id="v-aging" role="tabpanel" aria-labelledby="t-aging">
+  <section class="view" id="v-moves" role="tabpanel" aria-labelledby="t-purchase"><div id="mvBody"></div></section>
+
+  <section class="view" id="v-aging" role="tabpanel" aria-labelledby="t-goods">
     <div class="grid kpis" id="kpiAging"></div>
-    <h2>Товары без продаж за период <small id="agingNote"></small></h2>
-    <div class="toolbar"><input type="search" id="agingSearch" placeholder="Поиск по названию или ESS ID" aria-label="Поиск по залежавшимся товарам"><div class="chips" id="agingChips"></div></div>
+    <div class="grid two mt12">
+      <div class="card"><h3>Сколько дней товар не продаётся</h3><p class="note">Сток по себестоимости, млн сум. Неликвид — без продаж от 90 дней</p><div class="chartbox"><canvas id="chIdle" role="img" aria-label="Сток без продаж по срокам"></canvas></div></div>
+      <div class="card"><h3>Без продаж по категориям</h3><p class="note">12 категорий с самой большой суммой, млн сум</p><div class="chartbox"><canvas id="chDeadCat" role="img" aria-label="Сток без продаж по категориям"></canvas></div></div>
+    </div>
+    <h2>Товары без продаж <small id="agingNote"></small></h2>
+    <div class="toolbar"><input type="search" id="agingSearch" placeholder="Поиск по названию или ESS ID" aria-label="Поиск по залежавшимся товарам"><div class="chips" id="agingDays" role="group" aria-label="Сколько дней без продаж"></div></div>
+    <div class="toolbar"><div class="chips" id="agingChips"></div></div>
     <div class="tablebox" id="agingTable"></div>
-    <h2>Dead stock по категориям</h2>
-    <div class="card"><div class="chartbox"><canvas id="chDeadCat" role="img" aria-label="Dead stock по категориям"></canvas></div></div>
   </section>
 
-  <section class="view" id="v-matrix" role="tabpanel" aria-labelledby="t-matrix">
+  <section class="view" id="v-matrix" role="tabpanel" aria-labelledby="t-goods">
+    <h2 data-g="map">На сколько месяцев хватит <small>Бренды и статусы матрицы, месяцы. Зелёный — в пределах нормы, красный — намного выше</small></h2><div class="tablebox heat" id="heatTable"></div>
+    <h2 data-g="map">Где лежат деньги <small>Бренды и статусы матрицы, сток в млн сум. Чем темнее ячейка, тем больше денег</small></h2><div class="tablebox heat" id="heatStock"></div>
     <h2>По статусу матрицы</h2><div class="tablebox" id="matrixTable"></div>
     <h2>По ключевым брендам</h2><div class="tablebox" id="brandTable"></div>
-    <h2>Покрытие, мес: бренд × матрица <small>зелёный ≤ норматива, красный — многократно выше</small></h2><div class="tablebox heat" id="heatTable"></div>
-    <h2>Сток, млн сум: бренд × матрица <small>чем насыщеннее ячейка, тем больше денег; в подсказке — доля от общего стока</small></h2><div class="tablebox heat" id="heatStock"></div>
     <h2>По категориям</h2><div class="tablebox" id="catTable"></div>
   </section>
 
-  <section class="view" id="v-coverage" role="tabpanel" aria-labelledby="t-coverage">
+  <section class="view" id="v-coverage" role="tabpanel" aria-labelledby="t-goods">
     <div class="grid kpis" id="kpiCov"></div>
     <div class="grid two mt12">
       <div class="card"><h3>Распределение стока по покрытию</h3><p class="note">Сколько денег лежит в товарах с каждым запасом, млн сум</p><div class="chartbox"><canvas id="chCovHist" role="img" aria-label="Распределение стока по покрытию"></canvas></div></div>
-      <div class="card"><h3>ABC по выручке × статус</h3><p class="note">Сток, млн сум. A — 80% выручки, B — следующие 15%, C — остальное</p><div class="chartbox"><canvas id="chAbc" role="img" aria-label="ABC-анализ по статусам"></canvas></div></div>
+      <div class="card"><h3>ABC и статус товара</h3><p class="note" id="abcNote">Сток, млн сум</p><div class="chips" id="abcBy" role="group" aria-label="ABC считать"></div><div class="chartbox"><canvas id="chAbc" role="img" aria-label="ABC-анализ по статусам"></canvas></div></div>
     </div>
     <h2>Все SKU</h2>
     <div class="toolbar"><input type="search" id="skuSearch" placeholder="Поиск по названию или ESS ID" aria-label="Поиск SKU"><div class="chips" id="skuChips"></div></div>
     <div class="tablebox" id="skuTable"></div>
   </section>
 
-  <section class="view" id="v-branches" role="tabpanel" aria-labelledby="t-branches">
+  <section class="view" id="v-branches" role="tabpanel" aria-labelledby="t-goods">
     <div class="grid two">
       <div class="card"><h3>Покрытие по филиалам</h3><p class="note">Сток ÷ месячная себестоимость продаж филиала. Топ-20 по стоку</p><div class="chartbox tall"><canvas id="chBranchCov" role="img" aria-label="Покрытие по филиалам"></canvas></div></div>
-      <div class="card"><h3>Доля dead stock по филиалам</h3><p class="note">Топ-20 по сумме неликвида, млн сум</p><div class="chartbox tall"><canvas id="chBranchDead" role="img" aria-label="Dead stock по филиалам"></canvas></div></div>
+      <div class="card"><h3>Сток без продаж по филиалам</h3><p class="note">20 точек с самой большой суммой, млн сум</p><div class="chartbox tall"><canvas id="chBranchDead" role="img" aria-label="Сток без продаж по филиалам"></canvas></div></div>
     </div>
     <h2>Все склады и филиалы</h2><div class="tablebox" id="branchTable"></div>
   </section>
 
-  <section class="view" id="v-sales" role="tabpanel" aria-labelledby="t-sales">
+  <section class="view" id="v-sales" role="tabpanel" aria-labelledby="t-profit">
     <div class="grid kpis" id="kpiSales"></div>
-    <div class="grid two mt12">
-      <div class="card"><h3>Выручка и маржа по дням</h3><p class="note">млн сум; линия — маржа, %</p><div class="chartbox"><canvas id="chDays" role="img" aria-label="Выручка и маржа по дням"></canvas></div></div>
-      <div class="card"><h3>Маржа по способу оплаты</h3><p class="note">Выручка, млн сум, и валовая маржа, %</p><div class="chartbox"><canvas id="chPay" role="img" aria-label="Маржа по способу оплаты"></canvas></div></div>
+    <div class="grid mt12">
+      <div class="card"><h3>Выручка и маржа по дням</h3><p class="note">Столбцы — выручка, млн сум; линия — маржа, %</p><div class="chartbox"><canvas id="chDays" role="img" aria-label="Выручка и маржа по дням"></canvas></div></div>
+      <div class="card"><h3>Маржа по способу оплаты</h3><p class="note">Над столбцом выручка, млн сум, и валовая маржа, %. Яркие столбцы — рассрочка</p><div class="chartbox"><canvas id="chPay" role="img" aria-label="Маржа по способу оплаты"></canvas></div></div>
     </div>
-    <h2>Разрезы продаж</h2>
-    <div class="grid two">
-      <div class="tablebox" id="tChannel"></div><div class="tablebox" id="tSource"></div>
-      <div class="tablebox" id="tPay"></div><div class="tablebox" id="tPtype"></div>
-    </div>
+    <h2>По каналам</h2><div class="tablebox" id="tChannel"></div>
+    <h2>По источнику заказа</h2><div class="tablebox" id="tSource"></div>
+    <h2>По способу оплаты</h2><div class="tablebox" id="tPay"></div>
+    <h2>По типу поставщика</h2><div class="tablebox" id="tPtype"></div>
   </section>
 
-  <section class="view" id="v-actions" role="tabpanel" aria-labelledby="t-actions">
-    <p class="small muted">Топ-25 позиций по каждому решению. Таблицы сортируются по клику на заголовок.</p>
+  <section class="view" id="v-actions" role="tabpanel" aria-labelledby="t-today">
+    <div id="actOpen"></div>
+    <p class="small muted">Что стоит решить по товарам. Нажмите на блок, чтобы открыть список: сначала видны 10 самых крупных строк, остальные открываются кнопкой под таблицей.</p>
     <div class="toolbar actbar" id="actBar" hidden><span class="small muted">Показать:</span><div class="chips" id="actChips"></div><span class="small muted" id="actCount"></span></div>
-    <h2>1. Неликвид: уценка, промо, возврат поставщику</h2><div class="tablebox" id="actDead"></div>
-    <h2>2. Излишек: стоп закупа и перемещение</h2><div class="tablebox" id="actExcess"></div>
-    <h2>3. Дефицит и OOS: дозаказ</h2><div class="tablebox" id="actNeed"></div>
-    <h2>4. Продано ниже себестоимости</h2><div class="tablebox" id="actLoss"></div>
-    <h2>5. Один SKU по разной себестоимости</h2><div class="tablebox" id="actPpv"></div>
+    <details class="act-sec bad" id="actDeadSec"><summary><span class="as-n" aria-hidden="true">1</span><span class="as-t"><b>Без продаж</b><small>Уценка, промо или возврат поставщику</small></span><span class="as-v" id="actDeadSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actDead"></div></details>
+    <details class="act-sec warn" id="actExcessSec"><summary><span class="as-n" aria-hidden="true">2</span><span class="as-t"><b>Излишек</b><small>Остановить закуп, переместить в другие филиалы</small></span><span class="as-v" id="actExcessSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actExcess"></div></details>
+    <details class="act-sec info" id="actNeedSec"><summary><span class="as-n" aria-hidden="true">3</span><span class="as-t"><b>Мало или нет в наличии</b><small>Дозаказать до норматива</small></span><span class="as-v" id="actNeedSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actNeed"></div></details>
+    <details class="act-sec bad" id="actLossSec"><summary><span class="as-n" aria-hidden="true">4</span><span class="as-t"><b>Продано ниже себестоимости</b><small>Проверить цену продажи и себестоимость</small></span><span class="as-v" id="actLossSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actLoss"></div></details>
+    <details class="act-sec vio" id="actPpvSec"><summary><span class="as-n" aria-hidden="true">5</span><span class="as-t"><b>Один SKU по разной себестоимости</b><small>Проверить закупочные цены у поставщиков</small></span><span class="as-v" id="actPpvSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actPpv"></div></details>
     <div id="actJournalWrap" hidden>
-      <h2>Журнал решений <small>все отметки с датой и автором; последняя по товару — текущая</small></h2><div class="tablebox" id="actJournal"></div>
+      <details class="act-sec ok" id="actJournalSec"><summary><span class="as-n" aria-hidden="true">✓</span><span class="as-t"><b>Журнал решений</b><small>Все отметки с датой и автором, последняя по товару — текущая</small></span><span class="as-v" id="actJournalSum"></span><span class="as-c" aria-hidden="true"></span></summary><div class="tablebox" id="actJournal"></div></details>
     </div>
   </section>
 
   <section class="view" id="v-settings" role="tabpanel" aria-labelledby="t-settings">
+    <div data-part="load">
     <p class="privacy" data-mode="cloud" data-nocap="upload" id="viewerNote">Данные загружают администратор и аналитики. Вы видите последний опубликованный снимок; он обновится сам, когда появятся новые данные.</p>
     <div data-cap="upload">
     <h2>Загрузить выгрузки из ERP</h2>
     <p class="privacy" data-mode="local">Файлы обрабатываются прямо в вашем браузере и никуда не отправляются — у сайта нет сервера. В памяти этого браузера сохраняется только сводный снимок по SKU, складам и дням, без телефонов клиентов, IMEI и ссылок на чеки.</p>
-    <p class="privacy" data-mode="cloud">Файлы читаются в вашем браузере. В защищённую базу уходит только сводный снимок по SKU, складам и дням — без телефонов клиентов, IMEI и ссылок на чеки. После публикации его сразу увидят все, у кого есть доступ.</p>
+    <p class="privacy" data-mode="cloud">Файлы читаются в вашем браузере. В защищённую базу уходит только сводный снимок по SKU, складам и дням — без телефонов клиентов, IMEI и ссылок на чеки. Перед публикацией сайт покажет, что изменится. После публикации его сразу увидят все, у кого есть доступ.</p>
     <div class="grid two" id="drops">
       <div class="drop" id="dropStock"><b>Отчёт об остатках на складах</b><span class="small muted">products-stock-report-….xlsx — перетащите сюда или выберите файл</span><input type="file" id="fileStock" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileStock" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnStock"></span></div>
       <div class="drop" id="dropSales"><b>Отчёт по продажам</b><span class="small muted">report-export-….xlsx, с колонкой «Разница». Продажи накапливаются: новая выгрузка заменяет свои даты, более ранние остаются — один раз загрузите с 01.01, дальше достаточно последних недель</span><input type="file" id="fileSales" accept=".xlsx,.xls,.csv" class="sr-only"><label for="fileSales" class="btn ghost pick">Выбрать файл</label><span class="fname" id="fnSales"></span></div>
     </div>
     <div class="toolbar mt12"><label class="small muted" for="stockDate">Дата остатков</label><input type="date" id="stockDate"><button class="btn" id="btnApply" type="button" disabled>Обновить дашборд</button><span class="small muted" id="applyNote"></span></div>
     <div id="uploadMsg" role="status"></div>
+    <div id="pastBox"></div>
     </div>
 
     <div data-cap="export">
     <h2>Снимок данных</h2>
-    <p class="small muted">Снимок — сводные данные в одном .json-файле. Передайте его коллеге по внутренним каналам: он откроет файл здесь и увидит тот же дашборд. Подходит и файл <code>snapshot.json</code> из артефакта Claude.</p>
+    <p class="small muted">Снимок — сводные данные в одном .json-файле. Передайте его коллеге по внутренним каналам: он откроет файл здесь и увидит тот же дашборд. Полная копия дополнительно хранит планы, параметры, ставки, расходы и решения: сделайте её перед праздниками и отпуском. В ней есть данные компании, держите файл во внутренней папке.</p>
     <div class="toolbar">
       <button class="btn ghost" id="btnExport" type="button" disabled>Скачать снимок (.json)</button>
+      <button class="btn ghost" id="btnBackup" type="button" data-cap="params">Скачать полную копию</button>
       <span data-cap="upload"><input type="file" id="fileSnap" accept=".json,application/json" class="sr-only"><label class="btn ghost" for="fileSnap">Открыть снимок (.json)</label></span>
       <button class="btn ghost" id="btnDemo" type="button" data-mode="local">Показать демо-данные</button>
       <button class="btn danger" id="btnClear" type="button" data-mode="local">Удалить данные из браузера</button>
     </div>
     </div>
 
+    </div>
+    <div data-part="params">
+    <div data-cap="pnl" id="feesBox"></div>
+
     <h2>Параметры расчёта</h2>
     <div class="grid params" id="paramsBox"></div>
-    <div class="toolbar mt12"><button class="btn ghost" id="btnSaveParams" type="button">Сохранить параметры</button><button class="btn ghost" id="btnResetParams" type="button">Вернуть стандартные</button><span class="small muted" id="paramsNote"></span></div>
-    <h2>История загрузок</h2><div class="tablebox" id="histTable"></div>
-    <h2>Проверки данных</h2><div class="tablebox" id="qcTable"></div>
+    <div class="toolbar mt12"><button class="btn" id="btnSaveParams" type="button">Сохранить параметры</button><button class="btn ghost" id="btnResetParams" type="button">Вернуть стандартные</button><span class="small muted" id="paramsNote"></span></div>
 
+    </div>
+    <div data-part="access">
     <div data-mode="cloud" data-cap="members">
-      <h2>Сотрудники и доступ</h2>
-      <p class="small muted">Создайте аккаунт: почта, роль и временный пароль. Передайте данные для входа лично — при первом входе сотрудник обязательно сменит пароль на свой. Категорийному менеджеру после создания выберите категории и бренды.</p>
+      <div id="accessBox"></div>
+      <h2>Сотрудники</h2>
+      <p class="small muted">Создайте аккаунт: почта, роль и временный пароль. Передайте данные для входа лично — при первом входе сотрудник обязательно сменит пароль на свой. Категорийному менеджеру после создания выберите категории и бренды, сотруднику филиала — его точку. Заведите второго администратора: если первый в отпуске, доступ и загрузка не остановятся.</p>
       <details class="roles-help">
         <summary>Что может каждая роль</summary>
         <div class="tablebox"><table>
-          <thead><tr><th class="l" scope="col">Возможность</th><th scope="col">Админ</th><th scope="col">Аналитик</th><th scope="col">Менеджер</th><th scope="col">Кат. менеджер</th><th scope="col">Наблюдатель</th></tr></thead>
+          <thead><tr><th class="l" scope="col">Возможность</th><th scope="col">Админ</th><th scope="col">Аналитик</th><th scope="col">Менеджер</th><th scope="col">Кат. менеджер</th><th scope="col">Наблюдатель</th><th scope="col">Филиал</th></tr></thead>
           <tbody>
-            <tr><td class="l">Видит категории и филиалы</td><td>все</td><td>все</td><td>все</td><td>только свои категории и бренды</td><td>все</td></tr>
-            <tr><td class="l">Загружает выгрузки ERP</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
-            <tr><td class="l">Меняет параметры, планы, комментарии</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr>
-            <tr><td class="l">Скачивает Excel и снимок</td><td>✓</td><td>✓</td><td>✓</td><td>по своим</td><td>—</td></tr>
-            <tr><td class="l">Отмечает решения в «Действиях»</td><td>✓</td><td>✓</td><td>—</td><td>по своим</td><td>—</td></tr>
-            <tr><td class="l">Видит историю и планы по компании</td><td>✓</td><td>✓</td><td>✓</td><td>—</td><td>✓</td></tr>
-            <tr><td class="l">Управляет сотрудниками</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Видит категории и филиалы</td><td>все</td><td>все</td><td>все</td><td>только свои категории и бренды</td><td>все</td><td>только свой филиал</td></tr>
+            <tr><td class="l">Загружает выгрузки ERP</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Меняет параметры, планы, комментарии</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Скачивает Excel и снимок</td><td>✓</td><td>✓</td><td>✓</td><td>по своим</td><td>—</td><td>по своему</td></tr>
+            <tr><td class="l">Отмечает решения («Сегодня» → «Решения»)</td><td>✓</td><td>✓</td><td>—</td><td>по своим</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Видит историю и планы по компании</td><td>✓</td><td>✓</td><td>✓</td><td>—</td><td>✓</td><td>свой план</td></tr>
+            <tr><td class="l">Видит себестоимость, маржу, продавцов, Оила и сверки</td><td>✓</td><td>✓</td><td colspan="4">как отмечено в таблице «Кому что видно»</td></tr>
+            <tr><td class="l">Видит комиссии, ставки, расходы и прибыль компании</td><td>✓</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr><td class="l">Управляет сотрудниками</td><td>✓</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           </tbody>
         </table></div>
-        <p class="small muted">Ограничение категорийного менеджера работает в самой базе: чужие категории не попадают к нему в браузер. Запрет скачивания для Наблюдателя — это скрытая кнопка: всё, что видно на экране, можно переписать вручную.</p>
+        <p class="small muted">Ограничения категорийного менеджера и филиала, а также закрытая себестоимость работают в самой базе: лишнее не попадает в браузер. Запрет скачивания для Наблюдателя — это скрытая кнопка: всё, что видно на экране, можно переписать вручную.</p>
       </details>
       <form class="toolbar" id="memberForm" novalidate>
         <input type="email" id="memberEmail" placeholder="почта@beeline.uz" aria-label="Почта сотрудника" autocomplete="off">
-        <select id="memberRole" aria-label="Роль"><option value="viewer">Наблюдатель</option><option value="manager">Менеджер</option><option value="catman">Категорийный менеджер</option><option value="analyst">Аналитик</option><option value="admin">Администратор</option></select>
+        <select id="memberRole" aria-label="Роль"><option value="viewer">Наблюдатель</option><option value="branch">Филиал</option><option value="manager">Менеджер</option><option value="catman">Категорийный менеджер</option><option value="analyst">Аналитик</option><option value="admin">Администратор</option></select>
         <input type="text" id="memberPass" placeholder="Временный пароль" aria-label="Временный пароль" autocomplete="off" spellcheck="false">
         <button class="btn ghost" type="button" id="btnGenPass">Сгенерировать</button>
         <button class="btn" type="submit" id="btnCreateUser">Создать аккаунт</button>
@@ -297,6 +319,7 @@
         <span class="small muted" id="passNote"></span>
       </form>
     </div>
+    </div>
   </section>
 </main>
 
@@ -305,7 +328,7 @@
 
 <footer class="foot"><div class="wrap">
   <span id="footNote">BeeMarket Stock Monitor · данные обрабатываются локально в браузере</span>
-  <span>v1.7.1</span>
+  <span>v2.3.1</span>
 </div></footer>
 </body>
 </html>
