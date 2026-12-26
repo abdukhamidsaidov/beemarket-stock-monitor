@@ -603,7 +603,8 @@ table.rank td.bar{min-width:300px;width:34%;background-size:calc(100% - 100px) 2
 @media (max-width:640px){.act-sec>summary{gap:10px;padding:12px;flex-wrap:wrap} .cut-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:10px 10px 0} .cut-tab{flex:none;min-height:40px} .cut-lead{margin:10px 14px 12px} .cut-note{margin-inline:14px} table.rank td.bar{min-width:130px;background-size:calc(100% - 12px) 22px;background-position:6px 50%} table.rank td:first-child:not(.name){min-width:108px} .as-t{flex:1 1 60%} .as-c{order:3} .as-v{order:4;flex-basis:100%;padding-left:44px} .as-v small{min-width:0}}
 /* меню уходит на свою строку, когда рядом с названием не помещается */
 @media (min-width:641px) and (max-width:1240px){ nav.tabs{order:5;width:100%;margin-left:0} .basis{margin-left:auto} .themepick{order:4} .who[hidden]+.themepick{margin-left:0} }
-@media (min-width:1241px){ .brand{order:1} nav.tabs{order:2} .basis{order:3} .themepick{order:4} .who[hidden]+.themepick{margin-left:0} .brand h1{font-size:17px} nav.tabs{gap:2px} nav.tabs button{padding:9px 12px} }
+/* широкий экран: разделы сразу после логотипа (слева), «без НДС / с НДС» и тема — у правого края */
+@media (min-width:1241px){ .brand{order:1} nav.tabs{order:2;margin-left:28px} .basis{order:3;margin-left:auto} .themepick{order:4} .who[hidden]+.themepick{margin-left:0} .brand h1{font-size:17px} nav.tabs{gap:2px} nav.tabs button{padding:9px 12px} }
 
 @media print{ .stamp .st-more{display:inline!important} .st-btn{display:none!important} }
 
