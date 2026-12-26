@@ -11,7 +11,7 @@ const msg=(t,kind)=>{const b=$("uploadMsg");b.textContent="";if(t)b.append(el("d
 /* ================= storage: IndexedDB для снимка (может весить мегабайты), localStorage для мелочей ================= */
 const LS={
   get(k,def){ try{ const v=localStorage.getItem(k); return v==null?def:JSON.parse(v); }catch(_){ return def; } },
-  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(_){ return false; } },
+  set(k,v){ if(S.demo) return true; try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(_){ return false; } },
   del(k){ try{ localStorage.removeItem(k); }catch(_){} }
 };
 const IDB=(()=>{
@@ -37,7 +37,7 @@ function emptyState(){
     const box=el("div",{class:"empty boot"}); box.append(el("p",{text}));
     if(!viewer){
       const acts=el("div",{class:"acts"});
-      const b1=el("button",{type:"button",class:"btn",text:"Загрузить выгрузки"}); b1.onclick=()=>UI.selectTab("settings"); acts.append(b1);
+      const b1=el("button",{type:"button",class:"btn",text:"Загрузить выгрузки"}); b1.onclick=()=>UI.selectTab("settings:load"); acts.append(b1);
       if(!CL()){ const b2=el("button",{type:"button",class:"btn ghost",text:"Показать демо"}); b2.onclick=loadDemo; acts.append(b2); }
       box.append(acts);
     }
@@ -45,12 +45,13 @@ function emptyState(){
   });
 }
 function clearEmpty(){ document.querySelectorAll(".empty.boot").forEach(e=>e.remove()); }
-function afterData(){ if(S.data) BM.normalizeCats(S.data); clearEmpty(); UI.fillFilters(); UI.renderParams(); UI.renderAll(); $("btnExport").disabled=!S.data; }
+function afterData(){ if(S.raw) BM.normalizeCats(S.raw); clearEmpty(); UI.fillFilters(); UI.renderParams(); UI.renderAll(); $("btnExport").disabled=!S.data; }
 
 /* ================= history ================= */
 function historyDoc(data,src){
-  const saveF=S.filt; S.filt={cat:"",brand:"",chan:""}; const prev=S.data; S.data=data; const M=BM.compute(); S.data=prev; S.filt=saveF;
-  return {date:data.meta.stockDate,label:fmtD(M.dFrom).slice(0,5)+"–"+fmtD(M.dTo),st:M.T.st,cogs:M.T.cogs,days:M.days,cov:M.T.cov,dead:M.T.dead,rev:M.T.rev,marP:M.T.marP,src:src||("Загрузка "+new Date().toLocaleDateString("ru-RU"))};
+  /* история хранится в суммах выгрузки (basis raw), а в «с НДС / без НДС» пересчитывается при показе */
+  const saveF=S.filt, saveB=S.basis, prev=S.raw; let M, F=null; S.filt={cat:"",brand:"",chan:""}; S.basis="raw"; S.data=data; try{ M=BM.compute(); const X=BM.mgmt&&BM.mgmt.monthForecast(); F=X&&!X.F.closed?{fc:X.F.fc,mk:X.mk}:null; } finally{ S.data=prev; S.filt=saveF; S.basis=saveB; }
+  return {date:data.meta.stockDate,label:fmtD(M.dFrom).slice(0,5)+"–"+fmtD(M.dTo),st:M.T.st,cogs:M.T.cogs,days:M.days,cov:M.T.cov,dead:M.T.dead,rev:M.T.rev,marP:M.T.marP,fc:F?F.fc:undefined,fcM:F?F.mk:undefined,src:src||("Загрузка "+new Date().toLocaleDateString("ru-RU"))};
 }
 const upsertHist=(arr,h)=>arr.filter(x=>x.date!==h.date).concat([h]);
 const validHist=h=>Array.isArray(h)?h.filter(x=>x&&typeof x==="object"&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||""))&&isFinite(x.st)):[];
@@ -62,17 +63,28 @@ async function commitData(data,hist,note,newEntries){
     try{
       await BM.cloud.publish(data,newEntries||[]);
       S.demo=false; S.data=data; S.history=await BM.cloud.loadHistory().catch(()=>hist);
-      afterData();
+      afterData(); BM.guard.renderPast();
       msg(note+" Опубликовано: данные уже видят все, у кого есть доступ.","ok");
     }catch(e){ msg("Не удалось опубликовать: "+BM.cloud.errText(e),"err"); }
     return;
   }
-  S.demo=false; S.data=data; S.history=hist;
-  const okHist=LS.set("bm-history",hist);
+  await leaveDemo(); S.data=data; S.history=hist;
+  const okHist=LS.set("bm-history",hist); await keepPast();
   const okSnap=await IDB.set("snapshot",data);
-  afterData();
+  afterData(); BM.guard.renderPast();
   const saved=okSnap&&okHist;
   msg(note+(saved?" Снимок сохранён в этом браузере — после перезагрузки страницы данные останутся.":" Сохранить в браузере не удалось (приватный режим или запрет хранилища) — данные пропадут после перезагрузки."),saved?"ok":"info");
+}
+
+/* локальный режим: два предыдущих снимка хранятся в этом же браузере */
+async function keepPast(){ const old=await IDB.get("snapshot"); if(!old||!old.meta) return; const L=(await IDB.get("past"))||[]; L.unshift({at:old.meta.restored||old.meta.uploadedAt||new Date().toISOString(),data:old}); await IDB.set("past",L.slice(0,2)); }
+async function localPast(){ const L=(await IDB.get("past"))||[], row=(d,at,cur,id)=>({id,cur,created_at:at,stock_date:d.meta.stockDate,uploaded_by:"",meta:{sum:BM.guard.sumOf(d),salesRows:d.meta.salesRows},data:d}); const now=S.data&&!S.demo?[row(S.raw,S.raw.meta.restored||S.raw.meta.uploadedAt,true,"now")]:[]; return now.concat(L.map((x,i)=>row(x.data,x.at,false,i))); }
+/* откат: старый снимок публикуется заново; точка истории ошибочной загрузки убирается, если она была на более позднюю дату */
+async function putBack(data,badDate){
+  const h=historyDoc(data);
+  if(CL()){ await BM.cloud.publish(data,[h]); if(badDate) await BM.cloud.delHistory(badDate).catch(()=>{}); S.data=data; S.history=await BM.cloud.loadHistory().catch(()=>S.history); }
+  else { await leaveDemo(); await keepPast(); S.data=data; S.history=upsertHist(S.history.filter(x=>x.date!==badDate),h); LS.set("bm-history",S.history); await IDB.set("snapshot",data); }
+  afterData(); await BM.guard.renderPast();
 }
 
 /* ================= upload flow ================= */
@@ -114,9 +126,13 @@ $("btnApply").addEventListener("click",async()=>{
   const btn=$("btnApply"); btn.disabled=true;
   try{
     const so=salesOnly(), sd=so?S.data.meta.stockDate:($("stockDate").value||todayISO());
+    /* продавцы попадают в снимок, только когда база умеет их скрывать от остальных ролей */
+    const optS={sellers:!CL()||BM.cloud.v>=2};
     const data= so
-      ? PZ.buildCompact(null,S.pending.sales.sh,{salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.data)
-      : PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.demo?null:S.data);
+      ? PZ.buildCompact(null,S.pending.sales.sh,{salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.raw,optS)
+      : PZ.buildCompact(S.pending.stock.sh,S.pending.sales.sh,{stockDate:sd,stockFile:S.pending.stock.file.name,salesFile:S.pending.sales.file.name,uploadedAt:new Date().toISOString()},S.demo?null:S.raw,optS);
+    BM.normalizeCats(data);
+    if(!await BM.guard.ask(S.demo?null:S.data,data,CL()?"Опубликовать для всех":"Обновить дашборд")){ msg("Публикация отменена: данные на сайте не изменились. Файлы остались выбранными.","info"); return; }
     const md=data.meta, acc = md.salesKept&&md.salesKeptRange&&md.salesNew ? " Продажи в файле: "+fmtD(md.salesNew[0])+"–"+fmtD(md.salesNew[1])+"; из прошлых загрузок сохранены "+fmtD(md.salesKeptRange[0])+"–"+fmtD(md.salesKeptRange[1])+"." : "";
     const h=historyDoc(data);
     const hist=upsertHist(S.demo?[]:S.history,h);
@@ -146,21 +162,36 @@ async function importSnapshot(file){
     let hist=S.demo?[]:S.history.slice(); const fresh=[];
     validHist(j.history).forEach(x=>{ hist=upsertHist(hist,x); fresh.push(x); });
     if(!hist.some(x=>x.date===data.meta.stockDate)){ const hd=historyDoc(data,"Снимок "+file.name); hist=upsertHist(hist,hd); fresh.push(hd); }
-    await commitData(data,hist,"Снимок «"+file.name+"» открыт: сток на "+fmtD(data.meta.stockDate)+".",fresh);
+    if(S.data&&!S.demo&&!await BM.guard.ask(S.data,Object.assign({},data,{meta:Object.assign({},data.meta,{salesNew:null})}),CL()?"Опубликовать для всех":"Открыть снимок")){ msg("Снимок не открыт, данные на сайте не изменились.","info"); return; }
+    const rest=j.full&&BM.can("params")&&window.confirm("В файле полная копия: планы, параметры, ставки, расходы и дополнительные данные. Восстановить и их? Нынешние будут заменены. Решения по товарам не восстанавливаются, они остаются в файле.");
+    await commitData(data,hist,"Снимок «"+file.name+"» открыт: сток на "+fmtD(data.meta.stockDate)+".",fresh); if(rest) await restoreRest(j);
   }catch(e){ msg("Не удалось открыть снимок: "+((e&&e.message)||String(e)),"err"); }
 }
 $("fileSnap").addEventListener("change",e=>{ const f=e.target.files[0]; if(f) importSnapshot(f); e.target.value=""; });
 $("btnExport").addEventListener("click",()=>{
   if(!S.data||!BM.can("export")) return;
-  const body=JSON.stringify({format:"beemarket-stock-snapshot",version:1,exportedAt:new Date().toISOString(),demo:S.demo||undefined,data:S.data,history:S.demo?[]:S.history});
+  const body=JSON.stringify({format:"beemarket-stock-snapshot",version:1,exportedAt:new Date().toISOString(),demo:S.demo||undefined,data:S.raw,history:S.demo?[]:S.history});
   const url=URL.createObjectURL(new Blob([body],{type:"application/json"}));
   const a=el("a",{href:url,download:"beemarket-snapshot-"+(S.data.meta.stockDate||todayISO())+(S.demo?"-demo":"")+".json"});
   document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
 });
+/* полная копия: снимок, история, планы и параметры, расходы, решения, дополнительные данные. Паролей и списка сотрудников в ней нет */
+$("btnBackup").addEventListener("click",async e=>{
+  const b=e.currentTarget; b.disabled=true;
+  try{ const costs=await BM.mgmt.loadCosts().catch(()=>[]), body=JSON.stringify({format:"beemarket-stock-snapshot",version:2,full:true,exportedAt:new Date().toISOString(),demo:S.demo||undefined,data:S.raw,history:S.demo?[]:S.history,params:S.params,costs:costs||[],docs:Object.fromEntries(Object.entries(S.docs).map(([k,v])=>[k,v.data])),actions:S.actions||[]});
+    const url=URL.createObjectURL(new Blob([body],{type:"application/json"})), a=el("a",{href:url,download:"beemarket-full-copy-"+todayISO()+(S.demo?"-demo":"")+".json"}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
+  }catch(x){ msg("Копию собрать не удалось: "+(x&&x.message||x),"err"); } finally{ b.disabled=false; }
+});
+async function restoreRest(j){ // параметры, расходы и дополнительные данные из полной копии
+  if(j.params&&Array.isArray(j.params.online)){ S.params=BM.mergeParams(j.params); if(CL()) await BM.cloud.saveParams(S.params); else LS.set("bm-params",S.params); }
+  const by=new Map(); (Array.isArray(j.costs)?j.costs:[]).forEach(c=>{ if(!/^\d{4}-\d{2}$/.test(c.month)||!c.branch||!(+c.fixed>=0)) return; if(!by.has(c.month)) by.set(c.month,[]); by.get(c.month).push({branch:c.branch,fixed:+c.fixed}); }); for(const [m,r] of by) await BM.mgmt.saveCosts(m,r);
+  for(const k of Object.keys(j.docs||{})) if(["oila","company","checks","traffic","prices"].includes(k)&&j.docs[k]) await BM.data.put(k,j.docs[k]);
+  UI.initBasis(); afterData();
+}
 $("btnClear").addEventListener("click",async()=>{
   if(!window.confirm("Удалить сохранённый снимок, историю, параметры, планы и комментарии из этого браузера? Исходные файлы на компьютере не затрагиваются.")) return;
-  await IDB.del("snapshot"); LS.del("bm-history"); LS.del("bm-params");
-  S.data=null; S.history=[]; S.demo=false; S.params=JSON.parse(JSON.stringify(BM.DEF));
+  await IDB.del("snapshot"); await IDB.del("past"); await IDB.del("docs"); S.docs={}; LS.del("bm-history"); LS.del("bm-params");
+  S.data=null; S.history=[]; S.demo=false; S.demoCosts=null; S.actions=[]; S.params=JSON.parse(JSON.stringify(BM.DEF));
   UI.renderParams(); UI.renderAll(); UI.renderHistory(); $("btnExport").disabled=true; emptyState();
   msg("Данные удалены из браузера.","ok");
 });
@@ -170,7 +201,7 @@ function paramsButtons(){
   $("btnSaveParams").textContent = !CL() ? "Сохранить параметры" : BM.can("params") ? "Сохранить для всех" : "Применить (только у меня)";
 }
 $("btnSaveParams").addEventListener("click",async()=>{
-  const p=UI.readParams(); S.params=p; UI.fillFilters(); UI.renderAll();
+  const p=UI.readParams(); S.params=p; UI.initBasis(); UI.fillFilters(); UI.renderAll();
   if(CL()){
     if(!BM.can("params")){ $("paramsNote").textContent="Применено только у вас до перезагрузки страницы"; return; }
     try{ await BM.cloud.saveParams(p); $("paramsNote").textContent="Сохранено для всех"; }
@@ -180,68 +211,60 @@ $("btnSaveParams").addEventListener("click",async()=>{
   $("paramsNote").textContent = LS.set("bm-params",p) ? "Сохранено в этом браузере" : "Применено до перезагрузки страницы (хранилище браузера недоступно)";
 });
 $("btnResetParams").addEventListener("click",()=>{
-  /* планы и комментарии раздела «Продажи» — не параметры расчёта, их не сбрасываем */
-  S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),{salesPlans:S.params.salesPlans||{},salesNotes:S.params.salesNotes||{}});
+  /* планы, комментарии, ставки комиссий, справочник филиалов и заказы «в пути» — не параметры расчёта, их не сбрасываем */
+  const oldVat=S.params.vat||{};
+  S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),{salesPlans:S.params.salesPlans||{},salesNotes:S.params.salesNotes||{},fees:S.params.fees||[],branches:S.params.branches||{},brNames:S.params.brNames||[],purchase:S.params.purchase||{}});
+  S.params.vat=Object.assign({},S.params.vat,{plans:oldVat.plans||"",costs:oldVat.costs||""});
   if(!CL()) LS.set("bm-params",S.params); UI.renderParams(); UI.fillFilters(); UI.renderAll();
   $("paramsNote").textContent= CL()&&BM.can("params") ? "Стандартные значения подставлены — нажмите «Сохранить для всех», чтобы применить их для всех" : "Стандартные параметры восстановлены";
 });
 
-/* ================= demo: вымышленные данные, ничего не сохраняется (только локальный режим) ================= */
-function rng(seed){ return ()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
-function demoSheets(){
-  const R=rng(20261119), pick=a=>a[Math.floor(R()*a.length)];
-  const brands=["Apple","Samsung","Honor","Xiaomi","Redmi","POCO","ZTE","Tecno","Infinix"];
-  const cats=[["Смартфоны","Телефоны"],["Планшеты","Телефоны"],["Наушники","Аксессуары"],["Чехлы","Аксессуары"],["Зарядные устройства","Аксессуары"],["Умные часы","Гаджеты"]];
-  const mats=["NEW","Active","Active","Active","EOL_Active","EOL_Clearance","OLD","0"];
-  const brs=["Онлайн склад (ГО)","IT-Park","Uzum FBO","Uzum FBS/DBS","Демо-филиал Север","Демо-филиал Юг","Демо-филиал Восток","Демо-филиал Запад","Демо-филиал Центр","Демо-филиал Река","Демо-филиал Парк","Демо-филиал Рынок"];
-  const pays=["Наличными","Картой","Картой","Alif nasiya (12 мес., 38%)","Alif nasiya (6 мес., 25%)","TBC Nasiya (12 мес., 39%)","Оплата онлайн через Beepul","Перечислением через банк"];
-  const sts=["done","done","done","done","done","done","packed","placed","pick_up","canceled"];
-  const srcs=["","","","","","hambi_app","uzum_market","uzum_market","yandex_market",null];
-  const skus=[]; for(let i=0;i<90;i++){ const b=pick(brands), c=pick(cats); skus.push({ess:String(900000+i),name:b+" Демо "+c[0].toLowerCase()+" "+String(i+1).padStart(3,"0"),b,c:c[0],c1:c[1],m:pick(mats),cost:pick([180e3,420e3,950e3,2.4e6,4.9e6,8.7e6,13.5e6]),prov:R()<.15?"Комиссионный":"Собственный",pop:R()}); }
-  const stH=["Название товара","Категория","Остаток","Бренд","Филиал","Product ESS ID","Тип провайдера","Цена","Матрица"], stR=[];
-  for(const s of skus){ const n=1+Math.floor(R()*5); for(let j=0;j<n;j++){ const q=1+Math.floor(R()*(s.pop<.2?14:7)); const uc=s.cost*(R()<.2?1.07:1); stR.push([s.name,s.c,q,s.b,pick(brs),s.ess,s.prov,Math.round(uc*q),s.m]); } }
-  for(const s of skus.slice(0,6)) s.oos=true; // продаются, но нет на складе
-  const saH=["Дата выдачи","Название продукта","Название филиала","ESS_ID","Сумма","Тип оплаты","Статус заказа","Категория","Бренд","Тип провайдера","Матрица","Разница","Источник продажи","Категория 1 уровня"], saR=[];
-  const end=new Date(todayISO()+"T00:00:00Z");
-  for(let d=125;d>=0;d--){ const day=new Date(end.getTime()-(d+1)*864e5).toISOString().slice(0,10);
-    for(const s of skus){ if(s.pop<.22) continue; const k=Math.floor(R()*s.pop*2.6); for(let j=0;j<k;j++){ const price=s.cost*(0.95+R()*0.3); saR.push([day,s.name,pick(brs),s.ess,Math.round(price),pick(pays),pick(sts),s.c,s.b,s.prov,s.m,Math.round(price-s.cost),pick(srcs),s.c1]); } } }
-  const oosSet=new Set(skus.filter(s=>s.oos).map(s=>s.name));
-  return {st:{head:stH,rows:stR.filter(r=>!oosSet.has(r[0]))},sa:{head:saH,rows:saR}};
-}
-function loadDemo(){
+/* ================= demo: вымышленные данные, ничего не сохраняется (assets/js/demo.js) ================= */
+async function loadDemo(){
   if(CL()) return;
   try{
-    const {st,sa}=demoSheets();
-    const data=PZ.buildCompact(st,sa,{stockDate:todayISO(),stockFile:"demo",salesFile:"demo",uploadedAt:new Date().toISOString(),demo:true});
-    S.demo=true; S.data=data;
+    await demoCode(); const {st,sa}=BM.demo.sheets();
+    const data=PZ.buildCompact(st,sa,{stockDate:todayISO(),stockFile:"demo",salesFile:"demo",uploadedAt:new Date().toISOString(),demo:true}), X=BM.demo.extras(data);
+    S.demo=true; S.data=data; S.params=X.params; S.docs=X.docs; S.actions=X.actions; S.actionsAt=Date.now(); S.demoCosts=X.costs; BM.data.resetCosts();
+    /* решения в демо живут до перезагрузки страницы */
+    Object.assign(BM.cloud,{v:2,errText:e=>String(e&&e.message||e),reloadActions:async()=>S.actions,addAction:async(sku,decision,comment,x)=>{ const s=S.data.skus.find(q=>q[0]===sku)||[sku,sku,"",""]; S.actions=[{id:Date.now(),created_at:new Date().toISOString(),created_by:"Вы",sku,sku_name:s[1],brand:s[2],cat:s[3],decision,comment:comment||null,due:x&&x.due||null,owner:x&&x.owner||null},...S.actions]; }});
+    UI.initBasis(); UI.renderParams();
     const h0=historyDoc(data,"Демо"); const hist=[];
     for(let i=4;i>=1;i--){ const d=new Date(new Date(h0.date+"T00:00:00Z").getTime()-i*7*864e5).toISOString().slice(0,10); const f=1+i*0.06; hist.push(Object.assign({},h0,{date:d,label:fmtD(d).slice(0,5),st:h0.st*f,cov:h0.cov!=null?h0.cov*f:null,src:"Демо"})); }
     hist.push(h0); S.history=hist;
     afterData();
-    UI.selectTab("overview");
-    msg("Открыты демо-данные: все товары, филиалы и суммы вымышленные. Они не сохраняются — загрузите свои выгрузки, чтобы заменить их.","info");
+    UI.selectTab(DEMO_URL&&S.page?S.page:"today");
+    msg("Открыты демо-данные: все товары, филиалы, ставки и суммы вымышленные. Они не сохраняются — загрузите свои выгрузки, чтобы заменить их.","info");
   }catch(e){ console.error(e); msg("Не удалось построить демо: "+(e&&e.message||e),"err"); }
 }
-$("btnDemo").addEventListener("click",loadDemo);
+/* файл демо подгружается только по требованию */
+const demoCode=()=>BM.demo?Promise.resolve():new Promise((res,rej)=>{ const v=(document.querySelector('script[src*="app.js"]')||{src:""}).src.split("?")[1]||"", x=el("script",{src:"assets/js/demo.js"+(v?"?"+v:"")}); x.onload=res; x.onerror=()=>rej(new Error("файл демо не загрузился")); document.head.append(x); });
+const DEMO_URL=new URLSearchParams(location.search).has("demo");
+/* свои данные вместо демо: возвращаем сохранённые в браузере параметры, а не демонстрационные */
+async function leaveDemo(){ if(!S.demo) return; S.demo=false; S.demoCosts=null; S.actions=[]; const q=LS.get("bm-params",null); S.params=q&&Array.isArray(q.online)&&q.norms?BM.mergeParams(q):JSON.parse(JSON.stringify(BM.DEF)); const dc=await IDB.get("docs"); S.docs=dc&&typeof dc==="object"?dc:{}; BM.data.resetCosts(); UI.initBasis(); UI.renderParams(); }
+$("btnDemo").addEventListener("click",()=>loadDemo());
 
-BM.app={afterData,emptyState,clearEmpty,msg,updateApply,paramsButtons,LS};
+/* дополнительные данные в локальном режиме */
+const saveDocs=()=>S.demo?Promise.resolve(true):IDB.set("docs",S.docs);
+BM.app={saveDocs,localPast,putBack,historyDoc,afterData,emptyState,clearEmpty,msg,updateApply,paramsButtons,LS};
 
 /* ================= boot ================= */
 (async function boot(){
-  let tab="overview"; try{ tab=localStorage.getItem("bm-tab")||tab; }catch(_){}
+  const tab=S.want=UI.startPage();
   if(CL()){ // общая база: вход, роль, загрузка опубликованного снимка
     UI.renderParams(); paramsButtons(); updateApply();
-    UI.selectTab(tab,{scroll:false});
+    UI.initBasis(); UI.selectTab(tab,{scroll:false});
     await BM.cloud.boot();
     return;
   }
-  const p=LS.get("bm-params",null); if(p&&typeof p==="object"&&Array.isArray(p.online)&&p.norms) S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),p);
+  const p=LS.get("bm-params",null); if(p&&typeof p==="object"&&Array.isArray(p.online)&&p.norms) S.params=BM.mergeParams(p);
   S.history=validHist(LS.get("bm-history",[]));
   UI.renderParams(); paramsButtons(); updateApply();
-  UI.selectTab(tab,{scroll:false});
+  UI.initBasis(); UI.selectTab(tab,{scroll:false}); S.want=null;
+  if(DEMO_URL){ await loadDemo(); return; } // ссылка ?demo: вымышленные данные без входа
+  const dc=await IDB.get("docs"); if(dc&&typeof dc==="object") S.docs=dc;
   const snap=await IDB.get("snapshot");
   if(snap&&PZ.validSnapshot(snap)){ S.data=snap; afterData(); }
   else { emptyState(); UI.renderHistory(); }
-  if(new URLSearchParams(location.search).has("demo")&&!S.data) loadDemo(); // ссылка ?demo сразу открывает демо
 })();
 })();

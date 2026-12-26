@@ -7,7 +7,9 @@
 const BM=window.BM, S=BM.S, {el,$}=BM.H;
 const CFG=window.BM_CONFIG||{};
 const URL_OK=/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(CFG.supabaseUrl||"");
-const cloud={enabled:!!(URL_OK&&CFG.supabaseKey), role:null, email:null, snapId:null, sb:null};
+/* ?demo открывает вымышленные данные без входа и без обращения к базе */
+const DEMO=new URLSearchParams(location.search).has("demo");
+const cloud={enabled:!!(URL_OK&&CFG.supabaseKey)&&!DEMO, role:null, me:null, v:1, email:null, snapId:null, sb:null};
 BM.cloud=cloud;
 if(!cloud.enabled) return;
 
@@ -55,6 +57,22 @@ cloud.adminCall=adminCall;
 const noFn=e=>/PGRST202|42883|Could not find the function|function .* does not exist/i.test(((e&&e.message)||"")+" "+((e&&e.code)||""));
 const rpc=async name=>{ const {data,error}=await cloud.sb.rpc(name); if(error) throw error; return data; };
 cloud.myRole=async()=>{ const r=await q(cloud.sb.from("bm_members").select("role").eq("email",cloud.email).maybeSingle()); return r?r.role:null; };
+/* что открыто моей роли. Функции bm_me нет — в базе ещё старая схема: новые таблицы не трогаем, всё остальное работает */
+cloud.loadMe=async()=>{ try{ cloud.me=await rpc("bm_me"); cloud.v=cloud.me&&cloud.me.v||1; }catch(e){ if(!noFn(e)) throw e; cloud.me=null; cloud.v=1; } };
+const clone=x=>x==null?x:JSON.parse(JSON.stringify(x)), isObj=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+/* база переставляет ключи JSON, поэтому сравниваем с отсортированными ключами */
+const canon=x=>isObj(x)?"{"+Object.keys(x).sort().filter(k=>x[k]!==undefined).map(k=>JSON.stringify(k)+":"+canon(x[k])).join(",")+"}":Array.isArray(x)?"["+x.map(canon).join(",")+"]":JSON.stringify(x)||"null", same=(a,b)=>canon(a)===canon(b);
+/* слияние правок: base — что загрузили, mine — что сохраняю я, theirs — что уже сохранил коллега.
+   Моё изменение побеждает только там, где я действительно менял; остальное берётся у коллеги */
+const merge3=(base,mine,theirs)=>{
+  if(same(mine,theirs)||same(mine,base)) return clone(theirs);
+  if(!isObj(mine)||!isObj(theirs)) return clone(mine);
+  const b=isObj(base)?base:{}, o={};
+  new Set([...Object.keys(theirs),...Object.keys(mine)]).forEach(k=>{ const v= k in mine ? (k in theirs ? merge3(b[k],mine[k],theirs[k]) : (k in b&&same(b[k],mine[k])?undefined:clone(mine[k]))) : (k in b&&same(b[k],theirs[k])?undefined:clone(theirs[k])); if(v!==undefined) o[k]=v; });
+  return o;
+};
+cloud.merge3=merge3;
+cloud.baseline=p=>{ cloud.base=clone(p); };
 cloud.loadSettings=async()=>{
   try{ return await rpc("bm_params"); }catch(e){ if(!noFn(e)) throw e; }
   const r=await q(cloud.sb.from("bm_settings").select("params").eq("id",1).maybeSingle()); return r?r.params:null;
@@ -71,7 +89,7 @@ cloud.latestId=async()=>{
 /* отметки решений во вкладке «Действия» (журнал; последняя запись по SKU — текущее решение) */
 cloud.actionsOn=true;
 cloud.loadActions=async()=>{
-  try{ return await q(cloud.sb.from("bm_actions").select("id,created_at,created_by,sku,decision,comment,sku_name,brand,cat").order("id",{ascending:false}).limit(5000)); }
+  try{ return await q(cloud.sb.from("bm_actions").select("id,created_at,created_by,sku,decision,comment,sku_name,brand,cat"+(cloud.v>=2?",due,owner":"")).order("id",{ascending:false}).limit(5000)); }
   catch(e){ if(/bm_actions|PGRST205|42P01|schema cache/i.test(((e&&e.message)||"")+" "+((e&&e.code)||""))){ cloud.actionsOn=false; return []; } throw e; }
 };
 /* расходы филиалов для P&L — таблица bm_costs, читать и писать могут только администратор и аналитик */
@@ -83,13 +101,30 @@ cloud.saveCosts=async(month,rows)=>{
   await q(cloud.sb.from("bm_costs").delete().eq("month",month));
   if(rows.length) await q(cloud.sb.from("bm_costs").insert(rows.map(r=>({month,branch:r.branch,fixed:r.fixed}))));
 };
-cloud.addAction=(sku,decision,comment)=>q(cloud.sb.from("bm_actions").insert({sku,decision,comment:comment||null}));
+cloud.addAction=(sku,decision,comment,x)=>q(cloud.sb.from("bm_actions").insert(Object.assign({sku,decision,comment:comment||null},cloud.v>=2&&x?{due:x.due||null,owner:x.owner||null}:{})));
+/* дополнительные данные: Оила, расходы компании, итоги сверок, посетители, цены рынка. База отдаёт только открытые моей роли */
+cloud.loadDocs=async()=>{ if(cloud.v<2) return {}; const o={}; (await q(cloud.sb.from("bm_docs").select("kind,data,updated_at,updated_by"))).forEach(r=>o[r.kind]={data:r.data,at:r.updated_at,by:r.updated_by}); return o; };
+cloud.saveDoc=async(kind,data)=>{
+  if(cloud.v<2) throw new Error("в базе ещё нет новых таблиц: администратору нужно один раз выполнить setup.sql");
+  const at=new Date().toISOString(), row={data,updated_at:at,updated_by:cloud.email}, cur=S.docs[kind];
+  if(!cur){ await q(cloud.sb.from("bm_docs").insert(Object.assign({kind},row))); }
+  else { const r=await q(cloud.sb.from("bm_docs").update(row).eq("kind",kind).eq("updated_at",cur.at).select("kind")); if(!r.length) throw new Error("эти данные только что обновил другой сотрудник. Обновите страницу и повторите"); }
+  const f=await q(cloud.sb.from("bm_docs").select("updated_at").eq("kind",kind).maybeSingle()); S.docs[kind]={data,at:f?f.updated_at:at,by:cloud.email};
+};
+/* доступ ролей к марже, продавцам, Оила и сверкам: таблица bm_access, меняет администратор */
+cloud.loadAccess=()=>q(cloud.sb.from("bm_access").select("role,margin,sellers,oila,control"));
+cloud.saveAccess=r=>q(cloud.sb.from("bm_access").upsert(Object.assign({updated_at:new Date().toISOString(),updated_by:cloud.email},r)));
+cloud.setBranches=(email,branches)=>q(cloud.sb.from("bm_members").update({branches}).eq("email",email));
+/* прошлые снимки: для отката */
+cloud.listSnapshots=()=>q(cloud.sb.from("bm_snapshots").select("id,created_at,stock_date,uploaded_by,meta").order("id",{ascending:false}).limit(KEEP));
+cloud.getSnapshot=async id=>{ const r=await q(cloud.sb.from("bm_snapshots").select("data").eq("id",id).maybeSingle()); return r&&r.data; };
+cloud.delHistory=date=>q(cloud.sb.from("bm_history").delete().eq("stock_date",date));
 cloud.delAction=id=>q(cloud.sb.from("bm_actions").delete().eq("id",id));
 cloud.setScope=(email,cats,brands)=>q(cloud.sb.from("bm_members").update({cats,brands}).eq("email",email));
 cloud.setRole=(email,role)=>q(cloud.sb.from("bm_members").update({role}).eq("email",email));
 cloud.upsertHistory=async list=>{ if(!list.length) return; await q(cloud.sb.from("bm_history").upsert(list.map(h=>({stock_date:h.date,summary:h,updated_at:new Date().toISOString()})),{onConflict:"stock_date"})); };
 cloud.publish=async(data,hist)=>{
-  const meta={stockRows:data.meta.stockRows,salesRows:data.meta.salesRows,stockFile:data.meta.stockFile,salesFile:data.meta.salesFile,skus:data.skus.length};
+  const meta={sum:cloud.sumOf?cloud.sumOf(data):undefined,restored:data.meta.restored||undefined,stockRows:data.meta.stockRows,salesRows:data.meta.salesRows,stockFile:data.meta.stockFile,salesFile:data.meta.salesFile,skus:data.skus.length};
   const row=await q(cloud.sb.from("bm_snapshots").insert({stock_date:data.meta.stockDate,meta,data}).select("id").single());
   cloud.snapId=row.id;
   await cloud.upsertHistory(hist);
@@ -99,9 +134,22 @@ cloud.publish=async(data,hist)=>{
   }catch(_){}
   return row.id;
 };
-cloud.saveParams=p=>q(cloud.sb.from("bm_settings").upsert({id:1,params:p,updated_at:new Date().toISOString(),updated_by:cloud.email}));
+/* планы, «в пути», коэффициенты и параметры лежат одной записью. Перед сохранением сверяемся с базой: если коллега успел
+   сохранить своё, правки объединяются по полям; запись идёт только поверх той версии, которую мы прочитали */
+cloud.saveParams=async p=>{
+  for(let n=0;n<4;n++){
+    const cur=await q(cloud.sb.from("bm_settings").select("params,updated_at").eq("id",1).maybeSingle());
+    const theirs=cur&&cur.params&&Array.isArray(cur.params.online)?BM.mergeParams(cur.params):null;
+    const next=theirs&&cloud.base&&!same(theirs,cloud.base)?merge3(cloud.base,p,theirs):p, row={params:next,updated_at:new Date().toISOString(),updated_by:cloud.email};
+    if(cur){ const r=await q(cloud.sb.from("bm_settings").update(row).eq("id",1).eq("updated_at",cur.updated_at).select("id")); if(!r.length) continue; }
+    else await q(cloud.sb.from("bm_settings").upsert(Object.assign({id:1},row)));
+    if(next!==p&&S.params===p) S.params=next;
+    cloud.baseline(next); cloud.merged=next!==p; return;
+  }
+  throw new Error("другие сотрудники сейчас тоже сохраняют параметры, повторите через минуту");
+};
 cloud.members=async()=>{
-  try{ return await q(cloud.sb.from("bm_members").select("email,role,created_at,cats,brands").order("created_at")); }
+  try{ return await q(cloud.sb.from("bm_members").select("email,role,created_at,cats,brands"+(cloud.v>=2?",branches":"")).order("created_at")); }
   catch(e){ if(!/cats|brands|42703/i.test(((e&&e.message)||"")+((e&&e.code)||""))) throw e; } // старая схема без областей
   return q(cloud.sb.from("bm_members").select("email,role,created_at").order("created_at"));
 };
@@ -150,7 +198,7 @@ async function openDashboard(){
   const role=cloud.role;
   $("pwBox").hidden=true;
   applyCaps(role);
-  hideLogin();
+  hideLogin(); await cloud.loadMe().catch(()=>{});
   $("who").hidden=false; $("whoEmail").textContent=cloud.email; $("whoEmail").title=cloud.email;
   $("footNote").textContent="BeeMarket Stock Monitor · данные видны только сотрудникам с доступом";
   BM.app.paramsButtons(); BM.app.updateApply();
@@ -161,6 +209,7 @@ async function openDashboard(){
 
 /* полоска «Ваш доступ» у категорийного менеджера */
 function scopeText(sc){
+  if(sc&&sc.branches){ const b=[...new Set(sc.branches.map(BM.brName))]; return "Ваш доступ: "+(b.length?(b.length===1?"филиал ":"филиалы ")+b.join(", "):"филиал не назначен"); }
   const c=(sc&&sc.cats)||[], b=(sc&&sc.brands)||[];
   if(!c.length&&!b.length) return "";
   return "Ваш доступ: "+(c.length?"категории — "+c.join(", "):"все категории")+" · "+(b.length?"бренды — "+b.join(", "):"все бренды");
@@ -168,8 +217,10 @@ function scopeText(sc){
 async function loadAll(){
   $("stamp").textContent="Загружаю данные…";
   try{
-    const [params,hist,snap,acts]=await Promise.all([cloud.loadSettings(),cloud.loadHistory(),cloud.loadLatest(),cloud.loadActions().catch(()=>[])]);
-    if(params&&typeof params==="object"&&Array.isArray(params.online)) S.params=Object.assign(JSON.parse(JSON.stringify(BM.DEF)),params);
+    const [params,hist,snap,acts,docs]=await Promise.all([cloud.loadSettings(),cloud.loadHistory(),cloud.loadLatest(),cloud.loadActions().catch(()=>[]),cloud.loadDocs().catch(()=>({}))]);
+    S.docs=docs||{};
+    if(params&&typeof params==="object"&&Array.isArray(params.online)) S.params=BM.mergeParams(params); cloud.baseline(S.params);
+    BM.UI.initBasis(); BM.UI.selectTab(S.want||S.page||"today",{scroll:false}); S.want=null; // роль известна — убираем страницы, которых у неё нет
     S.history=hist||[]; S.actions=acts||[]; S.actionsAt=Date.now();
     body.classList.remove("booting");
     const sc=snap&&snap.data&&snap.data.meta&&snap.data.meta.scope;
@@ -205,7 +256,7 @@ function startWatch(){
 
 /* ---------- сотрудники и доступ (только админ) ---------- */
 const RN=r=>(BM.ROLES[r]&&BM.ROLES[r].name)||r;
-const ROLE_ORDER=["viewer","manager","catman","analyst","admin"];
+const ROLE_ORDER=()=>cloud.v>=2?["viewer","branch","manager","catman","analyst","admin"]:["viewer","manager","catman","analyst","admin"];
 const SITE_URL="https://abdukhamidsaidov.github.io/beemarket-stock-monitor/";
 function note(text,kind){ const b=$("memberNote"); b.textContent=""; if(text) b.append(el("div",{class:"msg "+(kind||"info"),text})); }
 /* сообщение, которое не стирает карточку с временным паролем (её ещё могут не успеть скопировать) */
@@ -293,28 +344,53 @@ function openScope(r){
   dlg.append(f); upd(); dlg.showModal(); setTimeout(()=>{ const i=f.querySelector("input[type=search]"); if(i) i.focus(); },30);
 }
 
+/* роль «Филиал»: какие точки видит сотрудник */
+function openBranches(r){
+  const dlg=$("scopeDlg"); dlg.textContent=""; const f=el("form",{class:"dlg-box"}), D=S.data, mine=r.branches.map(BM.brName), all=[...new Set([...(D?D.branches:[]),...mine])].filter(Boolean).sort(ru), sel=new Set(mine);
+  f.append(el("h3",{id:"scopeTitle",text:"Филиалы сотрудника"}),el("p",{class:"small muted",text:r.email+". Продажи, план и остатки остальных филиалов база ему не отдаст."}));
+  const box=el("div",{class:"scope-list br-list"}); all.forEach(b=>{ const l=el("label"), i=el("input",{type:"checkbox"}); i.checked=sel.has(b); i.onchange=()=>{ i.checked?sel.add(b):sel.delete(b); }; l.append(i,el("span",{text:b})); box.append(l); }); f.append(box);
+  const msg=el("div",{role:"status"}), bar=el("div",{class:"toolbar"}), save=el("button",{type:"submit",class:"btn",text:"Сохранить"}), no=el("button",{type:"button",class:"btn ghost",text:"Отмена"}); no.onclick=()=>dlg.close(); bar.append(save,no); f.append(msg,bar);
+  f.addEventListener("submit",async e=>{ e.preventDefault(); save.disabled=true; try{ await cloud.setBranches(r.email,BM.brAll([...sel])); /* база сверяет названия из ERP, поэтому сохраняем и старые */ dlg.close(); noteKeep("Филиалы "+r.email+": "+(sel.size?listText([...sel]):"не выбраны")+". Действует со следующей загрузки страницы сотрудника.","ok"); renderMembers(); }catch(err){ msg.textContent=""; msg.append(el("div",{class:"msg err",text:"Не сохранилось: "+cloud.errText(err)})); } finally{ save.disabled=false; } });
+  dlg.append(f); dlg.showModal();
+}
+/* кому видны себестоимость и маржа, продавцы, Оила и сверки */
+const ACC=[["margin","Себестоимость и маржа"],["sellers","Показатели продавцов"],["oila","Оила"],["control","Итоги сверок"]], ACC_ROLES=["manager","catman","viewer","branch"], accDef=r=>({margin:r!=="branch",sellers:false,oila:false,control:false});
+async function renderAccess(){
+  const host=$("accessBox"); if(!host) return; host.textContent="";
+  host.append(el("h2",{text:"Кому что видно"}));
+  if(cloud.v<2){ host.append(el("div",{class:"msg info",text:"Настройка появится, когда в базе будет выполнен новый setup.sql: Supabase → SQL Editor → вставить файл → Run. До этого все роли видят то же, что и раньше."})); return; }
+  host.append(el("p",{class:"small muted",text:"Администратор и аналитик видят всё. Остальным закрытые колонки база убирает до отправки в браузер, поэтому их нельзя найти и в коде страницы. Пока вы ничего не меняли, маржу видят те же роли, что и раньше."}));
+  let cur=[]; try{ cur=await cloud.loadAccess(); }catch(e){ host.append(el("div",{class:"msg err",text:cloud.errText(e)})); return; }
+  const m=new Map(ACC_ROLES.map(r=>[r,Object.assign({role:r},accDef(r),cur.find(x=>x.role===r)||{})])), box=el("div",{class:"tablebox"}), t=el("table",{class:"acc"}), hr=el("tr"), nt=el("span",{class:"small muted",role:"status"});
+  hr.append(el("th",{class:"l",text:"Роль"})); ACC.forEach(a=>hr.append(el("th",{text:a[1]}))); const th=el("thead"); th.append(hr); const tb=el("tbody");
+  ACC_ROLES.forEach(r=>{ const tr=el("tr"); tr.append(el("td",{class:"l",text:RN(r)})); ACC.forEach(([k,lab])=>{ const td=el("td"), i=el("input",{type:"checkbox","aria-label":RN(r)+": "+lab}); i.checked=!!m.get(r)[k]; if(r==="branch"&&(k==="oila"||k==="control")){ i.disabled=true; i.checked=false; }
+    i.onchange=async()=>{ const row=Object.assign({},m.get(r),{[k]:i.checked}); i.disabled=true; nt.textContent="Сохраняю…"; try{ await cloud.saveAccess(row); m.set(r,row); nt.textContent=RN(r)+": «"+lab+"» — "+(i.checked?"открыто":"закрыто")+". Действует со следующей загрузки страницы."; }catch(e){ i.checked=!i.checked; nt.textContent="Не сохранилось: "+cloud.errText(e); } finally{ i.disabled=false; } }; td.append(i); tr.append(td); }); tb.append(tr); });
+  t.append(th,tb); box.append(t); host.append(box,nt);
+}
 async function renderMembers(){
+  renderAccess(); const rs=$("memberRole"); if(rs&&cloud.v<2){ const o=rs.querySelector('option[value="branch"]'); if(o) o.remove(); }
   let list=[], viaFn=true, scopes=[];
   const [fn,mem]=await Promise.allSettled([adminCall({action:"list_users"}),cloud.members()]);
   if(mem.status==="fulfilled") scopes=mem.value||[];
   if(fn.status==="fulfilled") list=fn.value.users||[];
   else { viaFn=false; list=scopes; note("Управление аккаунтами недоступно: "+cloud.errText(fn.reason),"err"); }
-  const sm=new Map(scopes.map(x=>[x.email,x])); list=list.map(x=>Object.assign({},x,{cats:(sm.get(x.email)||{}).cats||[],brands:(sm.get(x.email)||{}).brands||[]}));
+  const sm=new Map(scopes.map(x=>[x.email,x])); list=list.map(x=>Object.assign({},x,{cats:(sm.get(x.email)||{}).cats||[],brands:(sm.get(x.email)||{}).brands||[],branches:(sm.get(x.email)||{}).branches||[]}));
   BM.UI.table("membersTable",[
     {key:"email",label:"Почта",l:1},
     {key:"role",label:"Роль",l:1,get:r=>RN(r.role),render:(td,v,r)=>{
       if(r.email===cloud.email){ td.textContent=RN(r.role)+" (вы)"; return; }
-      const s=el("select",{"aria-label":"Роль "+r.email}); ROLE_ORDER.forEach(x=>s.append(el("option",{value:x,text:RN(x)}))); s.value=r.role;
+      const s=el("select",{"aria-label":"Роль "+r.email}); ROLE_ORDER().forEach(x=>s.append(el("option",{value:x,text:RN(x)}))); s.value=r.role;
       s.onchange=async()=>{
         const nv=s.value;
         if(nv==="admin"&&!window.confirm("Сделать "+r.email+" администратором? Он сможет управлять сотрудниками и всеми данными.")){ s.value=r.role; return; }
         try{ await cloud.setRole(r.email,nv); note("Роль "+r.email+": "+RN(nv),"ok"); const was=r.role; r.role=nv; renderMembers();
-          if(nv==="catman"&&was!=="catman"&&!r.cats.length&&!r.brands.length) openScope(r); }
+          if(nv==="catman"&&was!=="catman"&&!r.cats.length&&!r.brands.length) openScope(r); if(nv==="branch"&&!r.branches.length) openBranches(r); }
         catch(e){ note("Роль не изменилась: "+cloud.errText(e),"err"); s.value=r.role; }
       };
       td.append(s);
     }},
-    {key:"scope",label:"Что видит",l:1,get:r=>r.role==="catman"?(r.cats.join(",")+"|"+r.brands.join(",")):"",render:(td,v,r)=>{
+    {key:"scope",label:"Что видит",l:1,get:r=>r.role==="catman"?(r.cats.join(",")+"|"+r.brands.join(",")):r.role==="branch"?r.branches.join(","):"",render:(td,v,r)=>{
+      if(r.role==="branch"){ td.append(r.branches.length?el("span",{text:listText([...new Set(r.branches.map(BM.brName))])}):el("span",{class:"tag warn",text:"филиал не выбран"})); const b=el("button",{type:"button",class:"linkbtn",text:"Настроить"}); b.onclick=()=>openBranches(r); td.append(" ",b); return; }
       if(r.role!=="catman"){ td.append(el("span",{class:"muted",text:"всю компанию"})); return; }
       const empty=!r.cats.length&&!r.brands.length;
       td.append(empty?el("span",{class:"tag warn",text:"ничего — не настроено"}):el("span",{text:(r.cats.length?listText(r.cats):"все категории")+" × "+(r.brands.length?listText(r.brands):"все бренды")}));
@@ -361,9 +437,9 @@ $("memberForm").addEventListener("submit",async e=>{
       catch(err){ try{ await adminCall({action:"delete_user",email}); }catch(_){} throw new Error("не удалось назначить роль «"+RN(role)+"» ("+cloud.errText(err)+"), аккаунт удалён — попробуйте ещё раз"); }
     }
     $("memberEmail").value=""; $("memberPass").value="";
-    showCreds(email,password,"Аккаунт создан: "+email+" ("+RN(role)+")"+(role==="catman"?" — теперь выберите его категории и бренды":""));
+    showCreds(email,password,"Аккаунт создан: "+email+" ("+RN(role)+")"+(role==="catman"?" — теперь выберите его категории и бренды":role==="branch"?" — теперь выберите его филиал":""));
     await renderMembers();
-    if(role==="catman") openScope({email,role,cats:[],brands:[]});
+    if(role==="catman") openScope({email,role,cats:[],brands:[]}); if(role==="branch") openBranches({email,role,branches:[]});
   }catch(err){ note("Аккаунт не создан: "+cloud.errText(err),"err"); }
   finally{ btn.disabled=false; btn.textContent="Создать аккаунт"; }
 });
