@@ -14,7 +14,7 @@ const PHONE_HIDE=new Set(["ESS ID","Категория","Матрица","Тип
    opts: sort, dir, foot, empty; limit:0 — всегда все строки; page — сколько строк сначала (10); more — ключи второстепенных колонок;
    bar — колонка с полоской (по умолчанию та, по которой сортировка, если это «млн»; false — без полоски). */
 const tblState={}, PAGE=10;
-const NOUN={"Бренд":["бренд","бренда","брендов"],"Канал":["канал","канала","каналов"],"Филиал":["филиал","филиала","филиалов"],"Точка":["точка","точки","точек"],"Категория":["категория","категории","категорий"],"Источник":["источник","источника","источников"],"Источник заказа":["источник","источника","источников"],"Товар":["товар","товара","товаров"],"Модель":["модель","модели","моделей"],"Месяц":["месяц","месяца","месяцев"],"Матрица":["статус","статуса","статусов"],"Тариф":["тариф","тарифа","тарифов"],"Статус":["статус","статуса","статусов"],"Продавец":["продавец","продавца","продавцов"],"Способ оплаты":["способ","способа","способов"],"Оплата":["способ","способа","способов"]};
+const NOUN={"Бренд":["бренд","бренда","брендов"],"Канал":["канал","канала","каналов"],"Филиал":["филиал","филиала","филиалов"],"Точка":["точка","точки","точек"],"Категория":["категория","категории","категорий"],"Регион":["регион","региона","регионов"],"Источник":["источник","источника","источников"],"Источник заказа":["источник","источника","источников"],"Товар":["товар","товара","товаров"],"Модель":["модель","модели","моделей"],"Месяц":["месяц","месяца","месяцев"],"Матрица":["статус","статуса","статусов"],"Тариф":["тариф","тарифа","тарифов"],"Статус":["статус","статуса","статусов"],"Продавец":["продавец","продавца","продавцов"],"Способ оплаты":["способ","способа","способов"],"Оплата":["способ","способа","способов"]};
 const plr=(n,f)=>{ const m=n%10, h=n%100; return m===1&&h!==11?f[0]:m>=2&&m<=4&&(h<12||h>14)?f[1]:f[2]; };
 function table(host, cols, rows, opts={}){
   const box=$(host), st=tblState[host]||(tblState[host]={}), ALL=cols, hide=new Set(opts.more||[]);
@@ -685,8 +685,8 @@ function presetRange(k,start,end){
 }
 /* ---------- свои даты у «Каналов и брендов» и «Филиалов и продавцов» ----------
    Период шапки меняет спрос и покрытие стока, поэтому у продаж он отдельный. У каждой страницы свой. */
-const PER0={revenue:"all",offline:"mtd",stores:"mtd"}, PERS=[["all","Весь период"],["7","Последние 7 дн."],["30","Последние 30 дн."],["mtd","Текущий месяц"],["prev","Прошлый месяц"],["3m","Последние 3 месяца"],["ytd","С начала года"],["custom","Свои даты"]];
-S.per={revenue:{k:"all"},offline:{k:"mtd"},stores:{k:"mtd"}};
+const PER0={revenue:"all",offline:"mtd",stores:"mtd",oila:""}, PERS=[["all","Весь период"],["7","Последние 7 дн."],["30","Последние 30 дн."],["mtd","Текущий месяц"],["prev","Прошлый месяц"],["3m","Последние 3 месяца"],["ytd","С начала года"],["custom","Свои даты"]];
+S.per={revenue:{k:"all"},offline:{k:"mtd"},stores:{k:"mtd"},oila:{k:""}};
 /* границы — первая и последняя дата продаж без фильтров шапки: выбор бренда не должен сдвигать даты */
 function salesRange(page){
   const A=window.BM.UI.modelAll(), d0=A.fullFrom, d1=A.dataTo, s=S.per[page], r=s.k==="custom"?[s.from||d0,s.to||d1]:presetRange(s.k,d0,d1);
@@ -776,7 +776,7 @@ function selectTab(v,opts={}){
 }
 /* страница и фильтры в адресе: ссылку на нужный срез можно отправить коллеге */
 const dec=()=>{ try{ return decodeURIComponent(location.hash.slice(1)); }catch(_){ return ""; } }, hashPage=()=>dec().split("?")[0];
-function hashStr(){ const f=S.filt, q=[], per=$("fPer").value; if(!$("filters").hidden){ if(f.cat) q.push("cat="+encodeURIComponent(f.cat)); if(f.brand) q.push("brand="+encodeURIComponent(f.brand)); if(f.chan) q.push("chan="+f.chan); if(per==="custom") q.push("from="+f.from,"to="+f.to); else if(per) q.push("per="+per); const sp=S.per[S.page]; if(sp&&sp.k!==PER0[S.page]) q.push(sp.k==="custom"?"sf="+sp.from+"&st="+sp.to:"sp="+sp.k); } return "#"+S.page+(q.length?"?"+q.join("&"):""); }
+function hashStr(){ const f=S.filt, q=[], per=$("fPer").value; if(!$("filters").hidden){ if(f.cat) q.push("cat="+encodeURIComponent(f.cat)); if(f.brand) q.push("brand="+encodeURIComponent(f.brand)); if(f.chan) q.push("chan="+f.chan); if(per==="custom") q.push("from="+f.from,"to="+f.to); else if(per) q.push("per="+per); } { const sp=S.per[S.page]; if(sp&&sp.k!==PER0[S.page]) q.push(sp.k==="custom"?"sf="+sp.from+"&st="+sp.to:"sp="+sp.k); } return "#"+S.page+(q.length?"?"+q.join("&"):""); }
 function setHash(){ const fb=$("btnFilt"); if(fb){ const o=$("fPer").selectedOptions[0], a=[S.filt.cat,S.filt.brand,S.filt.chan&&!$("fChanWrap").hidden?S.filt.chan:"",$("fPerWrap").hidden?"":o?o.textContent:""].filter(Boolean); fb.textContent="Фильтры"+(a.length?": "+a.join(", "):""); } const h=hashPage(); if(h&&!isPage(h)) return; if(S.want||S.urlF) return; try{ history.replaceState(null,"",hashStr()); }catch(_){} }
 function urlFilters(){ const s=location.hash.split("?")[1]; if(!s) return null; const u=new URLSearchParams(s), o={}, D=/^\d{4}-\d{2}-\d{2}$/; ["cat","brand"].forEach(k=>{ const v=u.get(k); if(v&&v.length<=200) o[k]=v; }); if(["Online","Offline"].includes(u.get("chan"))) o.chan=u.get("chan");
   if(PERS.some(x=>x[0]===u.get("sp"))&&u.get("sp")!=="custom") o.sp={k:u.get("sp")}; else if(D.test(u.get("sf")||"")&&D.test(u.get("st")||"")) o.sp={k:"custom",from:u.get("sf"),to:u.get("st")};
@@ -835,7 +835,7 @@ function branchTable(P){
   t.append(th,tb); bx.append(t); w.append(bx); return w;
 }
 function readBranches(){ const o={}; document.querySelectorAll("#paramsBox .br-dir tr[data-b]").forEach(tr=>{ const s=tr.querySelector("select"), [r,m]=tr.querySelectorAll("input"), x={}; if(s.value!==s.dataset.auto) x.type=s.value; if(r.value.trim()) x.region=r.value.trim(); if(m.value.trim()) x.mgr=m.value.trim(); if(Object.keys(x).length) o[tr.dataset.b]=x; }); return document.querySelector("#paramsBox .br-dir tr[data-b]")?o:(S.params.branches||{}); }
-window.BM.UI={salesRange,rangeCtl,rangeTxt,rangeDays,shiftD,overBars,startPage,setBasis,initBasis,saveParams,drawNav,decisions:()=>actsOn()?lastActs():new Map(),renderAll,renderParams,readParams,renderHistory,fillFilters,selectTab,table,tiles,chart,chipRow,PAL,narrow,trunc,
+window.BM.UI={salesRange,presetRange,rangeCtl,rangeTxt,rangeDays,shiftD,overBars,startPage,setBasis,initBasis,saveParams,drawNav,decisions:()=>actsOn()?lastActs():new Map(),renderAll,renderParams,readParams,renderHistory,fillFilters,selectTab,table,tiles,chart,chipRow,PAL,narrow,trunc,
   /* отдельные модули (sales.js) добавляют свои вкладки */
   register:(name,fn)=>{ VIEWS[name]=fn; },
   pages:()=>NAV.flatMap(g=>pagesOf(g).map(p=>p[0])),

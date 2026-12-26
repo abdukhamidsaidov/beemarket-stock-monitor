@@ -1,7 +1,7 @@
-/* BeeMarket Stock Monitor — дополнительные данные: Оила, прибыль компании и деньги, посетители, цены рынка.
+/* BeeMarket Stock Monitor — дополнительные данные: прибыль компании и деньги, посетители, цены рынка.
    Каждый вид загружается из Excel по шаблону и хранится отдельно от снимка (таблица bm_docs, в локальном режиме — этот браузер).
    Пока данных нет, страницы честно пишут, чего не хватает: придуманных цифр здесь нет.
-   Строки покупателей не сохраняются: Оила сворачивается в итоги по дням, филиалам, тарифам и моделям. */
+   Оила — в oila.js. */
 (function(){
 "use strict";
 const BM=window.BM, S=BM.S, UI=BM.UI, SL=BM.sales, MG=BM.mgmt, {el,$,sum,fmtM,fmtI,fmtP,fmt1,fmtD,toNum,str,normDate}=BM.H;
@@ -9,7 +9,7 @@ const h2=(t,small)=>{ const h=el("h2",{text:t}); if(small) h.append(el("small",{
 const tbox=id=>el("div",{class:"tablebox",id}), p=t=>el("p",{class:"small muted",text:t}), msg=(k,t)=>el("div",{class:"msg "+k+" mg-alert",text:t}), lc=x=>String(x==null?"":x).replace(/\s+/g," ").trim().toLowerCase();
 const solo=(t,s)=>{ const h=h2(t,s); h.dataset.solo="1"; return h; };
 const cloudOn=()=>!!(BM.cloud&&BM.cloud.enabled), can=()=>BM.can("upload"), cap=s=>s?s[0].toUpperCase()+s.slice(1):s, mTxt=m=>cap(SL.MON_FULL[+m.slice(5,7)-1])+" "+m.slice(0,4);
-const SHAPE={oila:d=>Array.isArray(d.d)&&d.l,company:d=>!!d.months,prices:d=>Array.isArray(d)}, doc=k=>{ const d=S.docs[k]&&S.docs[k].data; return d&&(!SHAPE[k]||SHAPE[k](d))?d:null; }, who=k=>{ const d=S.docs[k]; return d?"Обновлено "+new Date(d.at).toLocaleDateString("ru-RU")+(d.by?" · "+d.by:""):""; };
+const SHAPE={company:d=>!!d.months,prices:d=>Array.isArray(d)}, doc=k=>{ const d=S.docs[k]&&S.docs[k].data; return d&&(!SHAPE[k]||SHAPE[k](d))?d:null; }, who=k=>{ const d=S.docs[k]; return d?"Обновлено "+new Date(d.at).toLocaleDateString("ru-RU")+(d.by?" · "+d.by:""):""; };
 async function put(kind,data){ if(cloudOn()) return BM.cloud.saveDoc(kind,data); S.docs[kind]={data,at:new Date().toISOString(),by:""}; await BM.app.saveDocs(); }
 const errT=e=>cloudOn()?BM.cloud.errText(e):(e&&e.message||String(e));
 const oldBase=()=>cloudOn()&&BM.cloud.v<2;
@@ -27,43 +27,6 @@ function loader(host,o){ if(!can()||oldBase()) return; const bar=el("div",{class
   i.onchange=async()=>{ const f=i.files[0]; i.value=""; if(!f) return; n.textContent="Читаю файл…"; try{ const t=await o.read(f); if(t===false){ n.textContent="Загрузка отменена, данные не изменились"; return; } say[o.kind]=["ok",t]; UI.rerender(); }catch(e){ n.textContent=""; const m=msg("err","Не загружено: "+errT(e)); const old=bar.nextSibling; if(old&&old.classList&&old.classList.contains("err")) old.remove(); bar.after(m); } };
   bar.append(i,l,n); host.append(bar); if(say[o.kind]&&!o.sfx){ const m=msg(...say[o.kind]); if(o.page) m.dataset.page="1"; host.append(m); say[o.kind]=null; } }
 const say={};
-
-/* ================= Оила ================= */
-const OK_ST=/^(актив|заверш)/i;                                   // продажа — «Активен» и «Завершен»
-/* data: {d:[[дата, филиал, статус, тариф, источник, шт, сумма]], m:[[дата, модель, статус, шт, сумма]], l:{b,s,t,o,m}}; суммы с НДС */
-async function readOila(file){
-  const need={sum:["Стоимость"],st:["Статус"],br:["Филиал"],day:["Дата продажи"],_t:["Тариф"],_m:["Модель"],_o:["Источник заказа"]}; let hit=null;
-  for(const s of await sheets(file)){ const h=headOf(s.rows,need); if(h){ hit={s,h}; break; } }
-  if(!hit) throw new Error("не нашёл колонки «Дата продажи», «Филиал», «Статус» и «Стоимость»");
-  const {s,h}=hit, c=h.o, l={b:[],s:[],t:[],o:[],m:[]}, ix=(k,v)=>{ v=str(v)||"—"; let i=l[k].indexOf(v); if(i<0){ i=l[k].length; l[k].push(v); } return i; }, D=new Map(), Q=new Map(); let bad=0, n=0;
-  for(const r of s.rows.slice(h.i+1)){ const d=normDate(r[c.day]), v=toNum(r[c.sum]); if(!r[c.st]&&v==null) continue; if(!d||v==null){ bad++; continue; } n++;
-    const a=[d,ix("b",r[c.br]),ix("s",r[c.st]),ix("t",c.t>=0?r[c.t]:""),ix("o",c.o>=0?r[c.o]:"")].join("|"), x=D.get(a)||[0,0]; x[0]++; x[1]+=v; D.set(a,x); const b=[d,ix("m",c.m>=0?r[c.m]:""),ix("s",r[c.st])].join("|"), y=Q.get(b)||[0,0]; y[0]++; y[1]+=v; Q.set(b,y); }
-  if(!n) throw new Error("в файле нет строк с датой и суммой");
-  const un=m=>[...m].map(([k,v])=>{ const q=k.split("|"); return [q[0],...q.slice(1).map(Number),v[0],Math.round(v[1])]; }); let nd={d:un(D),m:un(Q),l}, days=nd.d.map(r=>r[0]).sort(), a=days[0], b=days[days.length-1];
-  const prev=doc("oila"); if(prev){ // новые даты заменяют прежние, остальная история остаётся
-    const ok=(r,L)=>OK_ST.test(L[r[2]]), was=sum(prev.d.filter(r=>r[0]>=a&&r[0]<=b&&ok(r,prev.l.s)),r=>r[6]), now=sum(nd.d.filter(r=>ok(r,l.s)),r=>r[6]);
-    if(was>0&&now/was-1<-0.1&&!window.confirm("За "+fmtD(a)+"–"+fmtD(b)+" в новом файле продаж Оила на "+fmtP(1-now/was)+" меньше, чем уже загружено ("+fmtM(now)+" против "+fmtM(was)+" млн). Заменить всё равно?")) return false;
-    const mv=(r,ks)=>r.map((v,i)=>ks[i]?ix(ks[i],prev.l[ks[i]][v]):v); prev.d.forEach(r=>{ if(r[0]<a||r[0]>b) nd.d.push(mv(r,{1:"b",2:"s",3:"t",4:"o"})); }); prev.m.forEach(r=>{ if(r[0]<a||r[0]>b) nd.m.push(mv(r,{1:"m",2:"s"})); }); }
-  await put("oila",nd); return "Загружено строк: "+fmtI(n)+", даты "+fmtD(a)+"–"+fmtD(b)+"."+(bad?" Без даты или суммы пропущено: "+fmtI(bad)+".":"");
-}
-let oiM="";
-function oilaMonths(){ const D=doc("oila"); if(!D) return null; const m=new Map(); D.d.forEach(r=>{ if(!OK_ST.test(D.l.s[r[2]])) return; const k=r[0].slice(0,7), o=m.get(k)||{q:0,v:0}; o.q+=r[5]; o.v+=r[6]*BM.vatK("gross",S.basis,r[0]); m.set(k,o); }); return m; }
-function oila(){
-  const host=$("oiBody"); host.textContent=""; if(oldBase()) return needSql(host); const D=doc("oila");
-  if(!D){ host.append(el("div",{class:"empty",text:can()?"Данных Оила пока нет. Загрузите выгрузку активаций: нужны колонки «Дата продажи», «Филиал», «Статус» и «Стоимость», остальные по возможности.":"Данные Оила ещё не загружены."})); loader(host,{kind:"oila",label:"Загрузить выгрузку Оила",read:readOila}); return; }
-  const k=r=>BM.vatK("gross",S.basis,r[0]), ok=r=>OK_ST.test(D.l.s[r[2]]), ms=[...new Set(D.d.map(r=>r[0].slice(0,7)))].sort(); if(oiM!=="all"&&!ms.includes(oiM)) oiM=ms[ms.length-1];
-  const sel=el("select",{"aria-label":"Месяц"}); [["all","Весь период"],...ms.slice().reverse().map(m=>[m,mTxt(m)])].forEach(([v,t])=>sel.append(el("option",{value:v,text:t}))); sel.value=oiM; sel.onchange=()=>{ oiM=sel.value; oila(); }; const cl=el("label",{class:"ctl"}); cl.append(el("span",{class:"ctl-lab",text:"Период"}),sel); host.append(cl);
-  const inM=r=>oiM==="all"||r[0].slice(0,7)===oiM, A=D.d.filter(inM), G=A.filter(ok), v=sum(G,r=>r[6]*k(r)), q=sum(G,r=>r[5]), all=sum(A,r=>r[5]), ds=G.map(r=>r[0]).sort(), B=(()=>{ const f=S.filt; S.filt=Object.assign({},f,{cat:"",brand:""}); try{ return SL.base(); } finally{ S.filt=f; SL.base(); } })();
-  const d0=ds[0]||A[0][0], d1=ds[ds.length-1]||d0, bm=B.rows.filter(r=>r.d>=d0&&r.d<=d1), bv=sum(bm,r=>r.v), has=B.d0<=d0&&B.d1>=d1;
-  host.append(p(fmtD(d0)+"–"+fmtD(d1)+" · суммы "+BM.basisTxt()+" · продажей считаются статусы «Активен» и «Завершен» · "+who("oila")));
-  host.append(el("div",{class:"grid kpis",id:"kpiOi"})); UI.tiles("kpiOi",[{lab:"Продажи Оила",val:fmtM(v),u:"млн",sub:fmtI(q)+" активаций",cls:"attn"},{lab:"Средний чек",val:MG.mln(q?v/q:null),u:"млн"},{lab:"Активны или завершены",val:fmtP(all?q/all:null),sub:"из "+fmtI(all)+" оформленных",cls:all&&q/all<0.8?"warn":""},{lab:"BeeMarket и Оила вместе",val:has?fmtM(v+bv):"—",u:has?"млн":"",sub:has?"доля Оила "+fmtP(v/(v+bv)):"в снимке нет продаж BeeMarket за все эти даты"}]);
-  if(ms.length>1){ const om=oilaMonths(), pal=UI.PAL(), c=el("div",{class:"card chartcard mt12"}), b=el("div",{class:"chartbox"}); b.append(el("canvas",{id:"chOi",role:"img","aria-label":"Оборот по месяцам"})); c.append(el("h3",{text:"Оборот по месяцам: BeeMarket и Оила"}),el("p",{class:"note",text:"млн сум; BeeMarket — продажи из ERP, Оила — активации. Месяцы, за которые есть только одна выгрузка, неполные"}),b); host.append(c);
-    const L=[...new Set([...ms,...B.months.filter(m=>m>=ms[0])])].sort(); UI.chart("chOi",{type:"bar",data:{labels:L.map(m=>SL.MON[+m.slice(5,7)-1]),datasets:[{label:"BeeMarket",data:L.map(m=>+(sum(B.rows.filter(r=>r.m===m),r=>r.v)/1e6).toFixed(1)),backgroundColor:pal.c1,stack:"s",borderRadius:3},{label:"Оила",data:L.map(m=>+(((om.get(m)||{}).v||0)/1e6).toFixed(1)),backgroundColor:pal.c2,stack:"s",borderRadius:3}]},options:{interaction:{mode:"index",intersect:false},scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true}}}}); }
-  const tab=(id,t,lab,R,i,L)=>{ const m=new Map(); R.forEach(r=>{ const n=L[r[i]], o=m.get(n)||{n:n==="—"?"Не указан":n,q:0,v:0,all:0}, qi=r.length-2; o.all+=r[qi]; if(ok(r)){ o.q+=r[qi]; o.v+=r[qi+1]*k(r); } m.set(n,o); }); host.append(h2(t),tbox(id)); UI.table(id,[{key:"n",label:lab,l:1,cls:id==="oiM"?"name":""},{key:"q",label:"Активаций",n:1,f:fmtI},{key:"v",label:"Сумма, млн",n:1,f:fmtM},{key:"s",label:"Доля",n:1,get:o=>v?o.v/v:null,f:fmtP},{key:"a",label:"Активны или завершены",n:1,get:o=>o.all?o.q/o.all:null,render:(td,x)=>{ td.textContent=fmtP(x); if(x!=null&&x<0.8) td.classList.add("down"); }}],[...m.values()],{sort:"v",limit:20,foot:{q,v}}); };
-  tab("oiB","По филиалам","Филиал",A,1,D.l.b); tab("oiT","По тарифам","Тариф",A,3,D.l.t); tab("oiM","По моделям","Модель",D.m.filter(inM),1,D.l.m); tab("oiO","По источнику заказа","Источник",A,4,D.l.o);
-  const sm=new Map(); A.forEach(r=>{ const n=D.l.s[r[2]], o=sm.get(n)||{n,q:0,v:0,ok:ok(r)}; o.q+=r[5]; o.v+=r[6]*k(r); sm.set(n,o); }); host.append(h2("Статусы"),tbox("oiS")); UI.table("oiS",[{key:"n",label:"Статус",l:1},{key:"q",label:"Строк",n:1,f:fmtI},{key:"v",label:"Сумма, млн",n:1,f:fmtM},{key:"ok",label:"Считается продажей",l:1,f:x=>x?"да":"нет"}],[...sm.values()],{sort:"q"});
-  loader(host,{kind:"oila",label:"Загрузить новую выгрузку Оила",ghost:1,page:1,read:readOila});
-}
 
 /* ================= Прибыль компании и деньги ================= */
 const TERMS=[["alif","Через сколько дней платит Alif"],["tbc","Через сколько дней платит TBC"],["uzum","Через сколько дней платит Uzum"],["yandex","Через сколько дней платит Yandex"],["online","Через сколько дней приходят деньги Beepul"],["card","Через сколько дней приходят деньги по картам"],["transfer","Через сколько дней платят по перечислению"],["supplier","Отсрочка поставщиков, обычная"]];
@@ -138,6 +101,6 @@ function prices(host){ if(oldBase()) return; const P=doc("prices"); host.append(
   host.append(p("Цены собраны по "+fmtD(last)+". Наша цена — средняя за "+M.wDays+" дн. продаж."),tbox("prT")); UI.table("prT",[{key:"n",label:"Товар",l:1,cls:"name"},{key:"my",label:"Наша, тыс.",n:1,f:v=>fmtI(v/1e3)},{key:"avg",label:"Рынок в среднем, тыс.",n:1,f:v=>fmtI(v/1e3)},{key:"min",label:"Самая низкая, тыс.",n:1,f:v=>fmtI(v/1e3)},{key:"c",label:"Конкурентов",n:1,f:fmtI},{key:"r",label:"Мы дороже (+) или дешевле (−)",n:1,render:(td,v)=>{ td.textContent=MG.sp(v); td.classList.add(v>0.02?"down":v<-0.02?"up":"muted"); }},{key:"v",label:"Наши продажи, млн",n:1,f:fmtM}],L,{sort:"r",limit:40,empty:"Нет товаров, которые есть и в наших продажах, и в ценах рынка"});
   loader(host,{kind:"prices",label:"Загрузить цены рынка",ghost:1,tpl:priceTpl,read:readPrice}); }
 
-UI.register("oila",oila); UI.register("company",company);
-BM.data={doc,put,who,sheets,headOf,lc,loader,oldBase,needSql,errT,oilaMonths,companyData,traffic,prices,resetCosts:()=>{ coCosts=undefined; }};
+UI.register("company",company);
+BM.data={doc,put,who,sheets,headOf,lc,loader,oldBase,needSql,errT,companyData,traffic,prices,resetCosts:()=>{ coCosts=undefined; }};
 })();
