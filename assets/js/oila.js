@@ -212,5 +212,5 @@ async function excel(btn,X){
   btn.disabled=false; btn.textContent=old;
 }
 UI.register("oila",page);
-BM.oila={build,get,read,NEED};
+BM.oila={build,get,read,NEED,addCov,covered};
 })();

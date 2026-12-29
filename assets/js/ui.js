@@ -314,7 +314,7 @@ function renderOverview(){
   if(topDead) I.push(["bad",`Самый дорогой товар без продаж: ${topDead.n}, ${fmtI(topDead.q)} шт на ${fmtM(topDead.st)} млн. Не продаётся ${topDead.idleMin?"больше ":""}${fmtI(topDead.idle)} дн.`]);
   const mx=MATRIX.map(m=>{const r=L.filter(a=>a.m===m);const st=sum(r,a=>a.st),mc=sum(r,a=>a.mcogs);return {m,cov:mc>0?st/mc:null,st,tgt:(S.params.norms[m]||[1])[0]};}).filter(x=>x.cov!=null&&x.st>0&&x.tgt>0&&x.cov>x.tgt).sort((a,b)=>b.cov/b.tgt-a.cov/a.tgt)[0];
   if(mx){ const k=mx.cov/mx.tgt; I.push(["warn",`Матрица ${mx.m}: товара на ${fmt1(mx.cov)} мес при норме ${fmt1(mx.tgt)}. Это ${k>=2?"в "+(k>=10?fmtI(k):k.toLocaleString("ru-RU",{maximumFractionDigits:1}))+" раз"+(k<10&&(k*10%10>=0.5||(Math.round(k)>=2&&Math.round(k)<=4))?"а":"")+" больше":"на "+fmtP(k-1)+" больше"}.`]); }
-  if(T.lossQ) I.push(["bad",`Ниже себестоимости продано ${fmtI(T.lossQ)} шт, минус ${fmtM(-T.lossS)} млн. Список — «Прибыль» → «Маржа и оплаты».`]);
+  if(T.lossQ){ const RL=window.BM.real&&window.BM.real.note(M.dFrom,M.dTo); I.push(["bad",`Ниже себестоимости по ERP продано ${fmtI(T.lossQ)} шт, минус ${fmtM(-T.lossS)} млн. `+(RL?`С сертификатами и компенсациями за ${RL.txt} в убытке ${fmtI(RL.ln)} шт, минус ${fmtM(-RL.ls)} млн. Список — «Прибыль» → «Реальная маржа».`:"Список — «Прибыль» → «Маржа и оплаты».")]); }
   const brw=M.branches.filter(b=>b.cov!=null&&b.st>50e6).sort((a,b)=>b.cov-a.cov)[0];
   if(brw&&brw.cov>3) I.push(["warn",`Филиал ${brw.name}: ${fmtM(brw.st)} млн стока, при его продажах хватит на ${fmt1(brw.cov)} мес. Часть товара можно переместить.`]);
   const pay=M.byPay.filter(p=>p.rev>0.03*T.rev&&p.marP!=null).sort((a,b)=>a.marP-b.marP)[0];
@@ -461,12 +461,12 @@ const DR={
 const dr=k=>()=>drill(DR[k]());
 
 function renderSales(){
-  const T=M.T, p=PAL();
+  const T=M.T, p=PAL(), RL=window.BM.real&&window.BM.real.note(M.dFrom,M.dTo);
   tiles("kpiSales",[
     {lab:"Выручка",val:fmtM(T.rev),u:"млн",sub:fmtI(T.sq)+" шт · средняя цена "+fmtM(T.rev/(T.sq||1))+" млн",drill:dr("rev")},
     {lab:"Себестоимость продаж",val:fmtM(T.cogs),u:"млн",sub:"из ERP: "+fmtP(T.srcErp)+" выручки",drill:dr("cogs")},
     {lab:"Валовая маржа",val:fmtM(T.mar),u:"млн",sub:fmtP(T.marP)+" от выручки"+(T.zq&&T.zc>=5e4?" · из неё −"+fmtM(T.zc)+" млн: "+fmtI(T.zq)+" шт отданы по цене 0, в «Продажах» и «Сегодня» их нет":""),cls:(T.marP!=null&&T.marP<0.05)?"warn":"",drill:dr("mar")},
-    {lab:"Продано в убыток",val:fmtI(T.lossQ),u:"шт",sub:"потери "+fmtM(Math.abs(T.lossS))+" млн · целиком в минусе "+fmtI(T.lossN)+" SKU",cls:T.lossQ?"bad":"",drill:dr("loss")}
+    {lab:RL?"В минусе по ERP":"Продано в убыток",val:fmtI(T.lossQ),u:"шт",sub:RL?"потери "+fmtM(Math.abs(T.lossS))+" млн без сертификатов и компенсаций. С ними за "+RL.txt+": "+fmtI(RL.ln)+" шт на "+fmtM(-RL.ls)+" млн, см. «Реальная маржа»":"потери "+fmtM(Math.abs(T.lossS))+" млн · целиком в минусе "+fmtI(T.lossN)+" SKU",cls:T.lossQ?"bad":"",drill:dr("loss")}
   ]);
   const d=M.byDay;
   chart("chDays",{type:"bar",vl:{only:0},data:{labels:d.map(x=>fmtD(x.k).slice(0,5)),datasets:[{type:"bar",label:"Выручка",data:d.map(x=>mln(x.rev)),backgroundColor:p.c1,yAxisID:"y",borderRadius:3},{type:"line",label:"Маржа, %",data:d.map(x=>x.marP==null?null:+(x.marP*100).toFixed(1)),borderColor:p.c2,backgroundColor:p.c2,yAxisID:"y1",tension:.25,pointRadius:3,dotLabel:d.length<=10&&!narrow()?v=>v.toLocaleString("ru-RU")+"%":null,topLabel:true}]},options:{interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:p.ink,boxWidth:12}},tooltip:{callbacks:{afterBody:it=>{ const x=d[it[0].dataIndex]; return "Маржа: "+fmtM(x.mar)+" млн"; }}}},scales:Object.assign({x:{grid:{display:false}}},overBars(d.map(x=>mln(x.rev)),d.map(x=>x.marP==null?null:x.marP*100)))}});
@@ -654,7 +654,7 @@ function renderAll(){
   syncPeriod(); filterNote(); syncBasis(); if(S.page) setHash();
   renderView(S.tab); renderHistory();
 }
-const NOCHAN=new Set(["revenue","offline","mgmt","purchase","moves","today","net","control","checks","company","oila","yoy"]), NOPER=new Set(["revenue","offline","mgmt","purchase","moves","today","control","checks","company","oila","yoy","stores","avail"]), NOFILT=new Set(["settings","control","checks","company","oila"]);
+const NOCHAN=new Set(["revenue","offline","mgmt","purchase","moves","today","net","control","checks","company","oila","real","yoy"]), NOPER=new Set(["revenue","offline","mgmt","purchase","moves","today","control","checks","company","oila","real","yoy","stores","avail"]), NOFILT=new Set(["settings","control","checks","company","oila","real"]);
 /* фильтр «Склад» (онлайн/офлайн-склад) относится к стоку; в «Продажах» свои 5 каналов, поэтому там он скрыт */
 function filterNote(){
   const rev=NOCHAN.has(S.tab);
@@ -685,8 +685,8 @@ function presetRange(k,start,end){
 }
 /* ---------- свои даты у «Каналов и брендов» и «Филиалов и продавцов» ----------
    Период шапки меняет спрос и покрытие стока, поэтому у продаж он отдельный. У каждой страницы свой. */
-const PER0={revenue:"all",offline:"mtd",stores:"mtd",oila:""}, PERS=[["all","Весь период"],["7","Последние 7 дн."],["30","Последние 30 дн."],["mtd","Текущий месяц"],["prev","Прошлый месяц"],["3m","Последние 3 месяца"],["ytd","С начала года"],["custom","Свои даты"]];
-S.per={revenue:{k:"all"},offline:{k:"mtd"},stores:{k:"mtd"},oila:{k:""}};
+const PER0={revenue:"all",offline:"mtd",stores:"mtd",oila:"",real:""}, PERS=[["all","Весь период"],["7","Последние 7 дн."],["30","Последние 30 дн."],["mtd","Текущий месяц"],["prev","Прошлый месяц"],["3m","Последние 3 месяца"],["ytd","С начала года"],["custom","Свои даты"]];
+S.per={revenue:{k:"all"},offline:{k:"mtd"},stores:{k:"mtd"},oila:{k:""},real:{k:""}};
 /* границы — первая и последняя дата продаж без фильтров шапки: выбор бренда не должен сдвигать даты */
 function salesRange(page){
   const A=window.BM.UI.modelAll(), d0=A.fullFrom, d1=A.dataTo, s=S.per[page], r=s.k==="custom"?[s.from||d0,s.to||d1]:presetRange(s.k,d0,d1);
@@ -730,7 +730,7 @@ function renderView(v){ if((!M&&v!=="settings")||!VIEWS[v]) return; try{ VIEWS[v
 const NAV=[
   ["today","Сегодня",[["today","Главное"],["actions","Решения","margin"]]],
   ["rev","Продажи",[["revenue","Каналы и бренды"],["offline","Офлайн"],["basket","Чек и опт"],["stores","Филиалы и продавцы"],["yoy","Год к году"],["oila","Оила","oila"],["mgmt:summary","Сводка недели"],["mgmt:plan","План и прогноз"],["mgmt:pvm","Факторы выручки"]]],
-  ["profit","Прибыль",[["sales","Маржа и оплаты","margin"],["mix","Каналы, бренды, цены","margin"],["net","После комиссий","pnl"],["mgmt:pnl","Прибыль филиалов","pnl"],["company","Прибыль компании","pnl"]]],
+  ["profit","Прибыль",[["sales","Маржа и оплаты","margin"],["real","Реальная маржа","pnl"],["mix","Каналы, бренды, цены","margin"],["net","После комиссий","pnl"],["mgmt:pnl","Прибыль филиалов","pnl"],["company","Прибыль компании","pnl"]]],
   ["goods","Сток",[["overview","Обзор стока","margin"],["avail","Наличие и новинки"],["aging","Залежавшиеся","margin"],["matrix","Матрица и бренды","margin"],["coverage","Все товары","margin"],["branches","Сток по филиалам","margin"],["mgmt:md","Симулятор уценки","margin"]]],
   ["purchase","Закуп",[["purchase","Что заказать","notbranch"],["moves","Перемещения","notbranch"]]],
   ["control","Контроль",[["control","Качество данных"],["checks","Сверки","control"]]],
